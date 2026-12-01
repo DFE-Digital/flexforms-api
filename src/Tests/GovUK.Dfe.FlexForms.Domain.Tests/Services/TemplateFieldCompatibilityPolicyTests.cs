@@ -54,6 +54,27 @@ public class TemplateFieldCompatibilityPolicyTests
     }
 
     [Fact]
+    public void Removing_a_text_block_does_not_need_retiring_because_it_never_stored_an_answer()
+    {
+        var textBlock = new { fieldId = "signatory", type = "dynamic-text-display", content = "Signed by: {user.fullName}" };
+
+        var result = Evaluate(Template([Field("name")]), Template([Field("name"), textBlock]));
+
+        Assert.True(result.IsCompatible);
+    }
+
+    [Fact]
+    public void Changing_a_question_into_a_text_block_is_rejected_like_removing_it()
+    {
+        var textBlock = new { fieldId = "name", type = "dynamic-text-display", content = "Hello" };
+
+        var result = Evaluate(Template([textBlock]), Template([Field("name")]));
+
+        Assert.False(result.IsCompatible);
+        Assert.Contains(result.Violations, v => v.Contains("\"name\"") && v.Contains("retiredFields"));
+    }
+
+    [Fact]
     public void Removing_a_field_without_declaring_it_is_rejected()
     {
         var result = Evaluate(Template([Field("firstName"), Field("lastName")]), Template([Field("name")]));
