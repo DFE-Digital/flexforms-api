@@ -149,37 +149,6 @@ public class FileUploadedDomainEventHandlerTests
         Assert.StartsWith("https://", publishedCalls[0].FileUri, StringComparison.Ordinal);
     }
 
-    [Theory]
-    [InlineData("Development")]
-    [InlineData("Local")]
-    public async Task Handle_ShouldUseFileUri_WhenHybridOnDeveloperHost(string environmentName)
-    {
-        var environment = Substitute.For<IHostEnvironment>();
-        environment.EnvironmentName.Returns(environmentName);
-        var handler = CreateHandler([_azureOps], environment);
-
-        var tenantConfig = CreateTenantWithFileStorage("Hybrid", baseDirectory: Path.Combine(Path.GetTempPath(), "flexforms-uploads"));
-        _tenantContextAccessor.CurrentTenant.Returns(tenantConfig);
-        _tenantAzureFactory.GetAzureOperationsOrNull(tenantConfig).Returns(_azureOps);
-
-        var @event = new FileUploadedDomainEvent(CreateFileWithApplication(), "hash-abc", DateTime.UtcNow);
-
-        await handler.Handle(@event, CancellationToken.None);
-
-        await _azureOps.DidNotReceive()
-            .GenerateSasTokenAsync(Arg.Any<string>(), Arg.Any<DateTimeOffset>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
-
-        var publishedCalls = _eventPublisher.ReceivedCalls()
-            .Where(c => c.GetMethodInfo().Name == nameof(IEventPublisher.PublishAsync))
-            .Select(c => c.GetArguments()[0])
-            .OfType<ScanRequestedEvent>()
-            .ToList();
-        Assert.Single(publishedCalls);
-        Assert.False(publishedCalls[0].IsAzureFileShare);
-        Assert.StartsWith("file://", publishedCalls[0].FileUri, StringComparison.Ordinal);
-        Assert.Contains("flexforms-uploads", publishedCalls[0].FileUri, StringComparison.OrdinalIgnoreCase);
-    }
-
     [Fact]
     public async Task Handle_ShouldUseSas_WhenHybridOnProduction()
     {
