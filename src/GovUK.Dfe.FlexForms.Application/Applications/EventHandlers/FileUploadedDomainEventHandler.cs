@@ -284,14 +284,14 @@ public sealed class FileUploadedDomainEventHandler(
 
         if (string.Equals(provider, "Hybrid", StringComparison.OrdinalIgnoreCase)
             && IsDeveloperHost(hostEnvironment))
-            return true;
+            return false;
 
         return azureOps is null;
     }
 
     private static bool IsDeveloperHost(IHostEnvironment hostEnvironment) =>
         hostEnvironment.IsDevelopment()
-        || hostEnvironment.IsEnvironment("Local");
+        && hostEnvironment.IsEnvironment("Local");
 
     /// <summary>
     /// Builds a <c>file://</c> URI under the tenant disk base directory (not host cwd/Uploads).
