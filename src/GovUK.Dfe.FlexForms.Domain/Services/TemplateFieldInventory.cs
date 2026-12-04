@@ -53,6 +53,9 @@ public sealed class TemplateFieldInventory
 {
     public const string CollectionKind = "a collection of items";
 
+    // Mirrors FormFieldTypes.DynamicTextDisplay in the web front end.
+    private const string DisplayOnlyType = "dynamic-text-display";
+
     private static readonly JsonDocumentOptions Options = new()
     {
         AllowTrailingCommas = true,
@@ -149,6 +152,13 @@ public sealed class TemplateFieldInventory
     {
         foreach (var field in Items(owner, "pages").SelectMany(page => Items(page, "fields")))
         {
+            // Display-only blocks (static text with dynamic content) never store an answer, so they have no
+            // reporting identity to protect.
+            if (string.Equals(Text(field, "type"), DisplayOnlyType, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
             if (Text(field, "fieldId") is { } fieldId)
             {
                 var semanticKey = Text(field, "semanticKey") ?? fieldId;
