@@ -67,11 +67,9 @@ public sealed class AddApplicationResponseCommandHandler(
                 return Result<ApplicationResponseDto>.NotFound("Application not found");
 
             var isAdmin = permissionCheckerService.IsAdmin();
-            if (appState.Status == ApplicationStatus.Deleted || appState.DeletedOn is not null)
+            if (!isAdmin && (appState.Status == ApplicationStatus.Deleted || appState.DeletedOn is not null))
             {
-                return isAdmin
-                    ? Result<ApplicationResponseDto>.Conflict("Cannot modify a deleted application")
-                    : Result<ApplicationResponseDto>.NotFound("Application not found");
+                return Result<ApplicationResponseDto>.NotFound("Application not found");
             }
 
             if (appState.Status == ApplicationStatus.Submitted && !isAdmin)
@@ -99,10 +97,17 @@ public sealed class AddApplicationResponseCommandHandler(
                         appended.TemplateId,
                         appended.TemplateVersionId,
                         append.Now),
-                    ct));
+                    ct),
+                allowSubmittedOrDeleted: isAdmin);
 
-            if (persisted is null)
-                return Result<ApplicationResponseDto>.NotFound("Application not found");
+            switch (persisted.Outcome)
+            {
+                case AppendResponseOutcome.SubmittedNotAllowed:
+                    return Result<ApplicationResponseDto>.Conflict("Cannot modify a submitted application");
+                case AppendResponseOutcome.Deleted:
+                case AppendResponseOutcome.NotFound:
+                    return Result<ApplicationResponseDto>.NotFound("Application not found");
+            }
 
             await mediator.Publish(append.DomainEvent, cancellationToken);
 
@@ -111,7 +116,8 @@ public sealed class AddApplicationResponseCommandHandler(
                 dbUser.ExternalProviderId,
                 cancellationToken);
 
-            var (applicationReference, newResponse) = persisted.Value;
+            var applicationReference = persisted.ApplicationReference!;
+            var newResponse = persisted.Response!;
 
             return Result<ApplicationResponseDto>.Success(new ApplicationResponseDto(
                 newResponse.Id!.Value,

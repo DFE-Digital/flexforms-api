@@ -68,8 +68,8 @@ public class AddApplicationResponseCommandHandlerTests
         responseAppender.Create(appDomainId, responseBody, user.Id!, Arg.Any<DateTime?>())
             .Returns(new ApplicationResponseAppendResult(now, newResponse, domainEvent));
 
-        applicationRepository.AppendResponseVersionAsync(appDomainId, newResponse, now, user.Id!, Arg.Any<CancellationToken>(), Arg.Any<Func<ResponseVersionAppended, CancellationToken, Task>?>())
-            .Returns(("APP-001", newResponse));
+        applicationRepository.AppendResponseVersionAsync(appDomainId, newResponse, now, user.Id!, Arg.Any<CancellationToken>(), Arg.Any<Func<ResponseVersionAppended, CancellationToken, Task>?>(), false)
+            .Returns(new AppendResponseResult(AppendResponseOutcome.Appended, "APP-001", newResponse));
 
         var mediator = Substitute.For<IMediator>();
         var handler = new AddApplicationResponseCommandHandler(
@@ -115,8 +115,8 @@ public class AddApplicationResponseCommandHandlerTests
         responseAppender.Create(appDomainId, responseBody, user.Id!, Arg.Any<DateTime?>())
             .Returns(new ApplicationResponseAppendResult(now, newResponse, domainEvent));
 
-        applicationRepository.AppendResponseVersionAsync(appDomainId, newResponse, now, user.Id!, Arg.Any<CancellationToken>(), Arg.Any<Func<ResponseVersionAppended, CancellationToken, Task>?>())
-            .Returns(("APP-001", newResponse));
+        applicationRepository.AppendResponseVersionAsync(appDomainId, newResponse, now, user.Id!, Arg.Any<CancellationToken>(), Arg.Any<Func<ResponseVersionAppended, CancellationToken, Task>?>(), false)
+            .Returns(new AppendResponseResult(AppendResponseOutcome.Appended, "APP-001", newResponse));
 
         var mediator = Substitute.For<IMediator>();
         var handler = new AddApplicationResponseCommandHandler(
@@ -267,8 +267,10 @@ public class AddApplicationResponseCommandHandlerTests
                 Arg.Any<ApplicationResponse>(),
                 Arg.Any<DateTime>(),
                 Arg.Any<UserId>(),
-                Arg.Any<CancellationToken>())
-            .Returns((ValueTuple<string, ApplicationResponse>?)null);
+                Arg.Any<CancellationToken>(),
+                Arg.Any<Func<ResponseVersionAppended, CancellationToken, Task>?>(),
+                Arg.Any<bool>())
+            .Returns(new AppendResponseResult(AppendResponseOutcome.NotFound));
 
         var mediator = Substitute.For<IMediator>();
         var handler = new AddApplicationResponseCommandHandler(
@@ -371,8 +373,8 @@ public class AddApplicationResponseCommandHandlerTests
         var domainEvent = new GovUK.Dfe.FlexForms.Domain.Events.ApplicationResponseAddedEvent(appDomainId, newResponse.Id!, user.Id!, now);
         responseAppender.Create(appDomainId, responseBody, user.Id!, Arg.Any<DateTime?>())
             .Returns(new ApplicationResponseAppendResult(now, newResponse, domainEvent));
-        applicationRepository.AppendResponseVersionAsync(appDomainId, newResponse, now, user.Id!, Arg.Any<CancellationToken>(), Arg.Any<Func<ResponseVersionAppended, CancellationToken, Task>?>())
-            .Returns(("APP-001", newResponse));
+        applicationRepository.AppendResponseVersionAsync(appDomainId, newResponse, now, user.Id!, Arg.Any<CancellationToken>(), Arg.Any<Func<ResponseVersionAppended, CancellationToken, Task>?>(), true)
+            .Returns(new AppendResponseResult(AppendResponseOutcome.Appended, "APP-001", newResponse));
 
         var handler = new AddApplicationResponseCommandHandler(
             AuthenticatedUserServiceTestHelper.MockReturningUser(user),
@@ -391,7 +393,7 @@ public class AddApplicationResponseCommandHandlerTests
 
     [Theory]
     [CustomAutoData(typeof(ApplicationCustomization))]
-    public async Task Handle_ShouldRejectDeletedApplication_WithNotFoundForNonAdminAndConflictForAdmin(
+    public async Task Handle_ShouldRejectDeletedApplicationForNonAdmin_AndAllowAdminToEditDeletedApplication(
         Guid applicationId,
         string responseBody,
         IPermissionCheckerService permissionCheckerService,
@@ -403,6 +405,15 @@ public class AddApplicationResponseCommandHandlerTests
         var user = new User(new UserId(Guid.NewGuid()), new RoleId(Guid.NewGuid()), "User", "user@example.com", DateTime.UtcNow, null, null, null);
         permissionCheckerService.HasPermission(ResourceType.Application, command.ApplicationId.ToString(), AccessType.Write).Returns(true);
         SetupApplications(applicationRepository, CreateApplication(command.ApplicationId, user.Id!, ApplicationStatus.Deleted));
+
+        var appDomainId = new ApplicationId(command.ApplicationId);
+        var now = DateTime.UtcNow;
+        var newResponse = new ApplicationResponse(new ResponseId(Guid.NewGuid()), appDomainId, responseBody, now, user.Id!);
+        var domainEvent = new GovUK.Dfe.FlexForms.Domain.Events.ApplicationResponseAddedEvent(appDomainId, newResponse.Id!, user.Id!, now);
+        responseAppender.Create(appDomainId, responseBody, user.Id!, Arg.Any<DateTime?>())
+            .Returns(new ApplicationResponseAppendResult(now, newResponse, domainEvent));
+        applicationRepository.AppendResponseVersionAsync(appDomainId, newResponse, now, user.Id!, Arg.Any<CancellationToken>(), Arg.Any<Func<ResponseVersionAppended, CancellationToken, Task>?>(), true)
+            .Returns(new AppendResponseResult(AppendResponseOutcome.Appended, "APP-001", newResponse));
 
         var handler = new AddApplicationResponseCommandHandler(
             AuthenticatedUserServiceTestHelper.MockReturningUser(user),
@@ -421,7 +432,108 @@ public class AddApplicationResponseCommandHandlerTests
 
         permissionCheckerService.IsAdmin().Returns(true);
         var adminResult = await handler.Handle(command, CancellationToken.None);
-        Assert.False(adminResult.IsSuccess);
-        Assert.Equal(DomainErrorCode.Conflict, adminResult.ErrorCode);
+        Assert.True(adminResult.IsSuccess);
+    }
+
+    [Theory]
+    [CustomAutoData(typeof(ApplicationCustomization))]
+    public async Task Handle_ShouldReturnConflict_WhenConcurrentSubmissionWinsDuringAppend(
+        Guid applicationId,
+        string responseBody,
+        IPermissionCheckerService permissionCheckerService,
+        IApplicationRepository applicationRepository,
+        IApplicationResponseAppender responseAppender)
+    {
+        var encodedBody = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(responseBody));
+        var command = new AddApplicationResponseCommand(applicationId, encodedBody);
+        var user = new User(new UserId(Guid.NewGuid()), new RoleId(Guid.NewGuid()), "Applicant", "applicant@example.com", DateTime.UtcNow, null, null, null);
+        permissionCheckerService.HasPermission(ResourceType.Application, command.ApplicationId.ToString(), AccessType.Write).Returns(true);
+        permissionCheckerService.IsAdmin().Returns(false);
+
+        // Initial read observes InProgress before the concurrent submission commits.
+        var appDomainId = new ApplicationId(command.ApplicationId);
+        SetupApplications(applicationRepository, CreateApplication(command.ApplicationId, user.Id!, ApplicationStatus.InProgress));
+
+        var now = DateTime.UtcNow;
+        var newResponse = new ApplicationResponse(new ResponseId(Guid.NewGuid()), appDomainId, responseBody, now, user.Id!);
+        var domainEvent = new GovUK.Dfe.FlexForms.Domain.Events.ApplicationResponseAddedEvent(appDomainId, newResponse.Id!, user.Id!, now);
+        responseAppender.Create(appDomainId, responseBody, user.Id!, Arg.Any<DateTime?>())
+            .Returns(new ApplicationResponseAppendResult(now, newResponse, domainEvent));
+
+        applicationRepository.AppendResponseVersionAsync(
+                appDomainId,
+                newResponse,
+                now,
+                user.Id!,
+                Arg.Any<CancellationToken>(),
+                Arg.Any<Func<ResponseVersionAppended, CancellationToken, Task>?>(),
+                false)
+            .Returns(new AppendResponseResult(AppendResponseOutcome.SubmittedNotAllowed));
+
+        var mediator = Substitute.For<IMediator>();
+        var handler = new AddApplicationResponseCommandHandler(
+            AuthenticatedUserServiceTestHelper.MockReturningUser(user),
+            permissionCheckerService,
+            applicationRepository,
+            responseAppender,
+            Substitute.For<IUserCacheInvalidator>(),
+            CreateTenantPermissionFilter(),
+            Substitute.For<IProjectionEventPublisher>(),
+            mediator);
+
+        var result = await handler.Handle(command, CancellationToken.None);
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal(DomainErrorCode.Conflict, result.ErrorCode);
+        await mediator.DidNotReceive().Publish(Arg.Any<object>(), Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [CustomAutoData(typeof(ApplicationCustomization))]
+    public async Task Handle_ShouldReturnNotFound_WhenConcurrentDeleteWinsDuringNonAdminAppend(
+        Guid applicationId,
+        string responseBody,
+        IPermissionCheckerService permissionCheckerService,
+        IApplicationRepository applicationRepository,
+        IApplicationResponseAppender responseAppender)
+    {
+        var encodedBody = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(responseBody));
+        var command = new AddApplicationResponseCommand(applicationId, encodedBody);
+        var user = new User(new UserId(Guid.NewGuid()), new RoleId(Guid.NewGuid()), "User", "user@example.com", DateTime.UtcNow, null, null, null);
+        permissionCheckerService.HasPermission(ResourceType.Application, command.ApplicationId.ToString(), AccessType.Write).Returns(true);
+        permissionCheckerService.IsAdmin().Returns(false);
+
+        var appDomainId = new ApplicationId(command.ApplicationId);
+        SetupApplications(applicationRepository, CreateApplication(command.ApplicationId, user.Id!, ApplicationStatus.InProgress));
+
+        var now = DateTime.UtcNow;
+        var newResponse = new ApplicationResponse(new ResponseId(Guid.NewGuid()), appDomainId, responseBody, now, user.Id!);
+        var domainEvent = new GovUK.Dfe.FlexForms.Domain.Events.ApplicationResponseAddedEvent(appDomainId, newResponse.Id!, user.Id!, now);
+        responseAppender.Create(appDomainId, responseBody, user.Id!, Arg.Any<DateTime?>())
+            .Returns(new ApplicationResponseAppendResult(now, newResponse, domainEvent));
+
+        applicationRepository.AppendResponseVersionAsync(
+                appDomainId,
+                newResponse,
+                now,
+                user.Id!,
+                Arg.Any<CancellationToken>(),
+                Arg.Any<Func<ResponseVersionAppended, CancellationToken, Task>?>(),
+                false)
+            .Returns(new AppendResponseResult(AppendResponseOutcome.Deleted));
+
+        var handler = new AddApplicationResponseCommandHandler(
+            AuthenticatedUserServiceTestHelper.MockReturningUser(user),
+            permissionCheckerService,
+            applicationRepository,
+            responseAppender,
+            Substitute.For<IUserCacheInvalidator>(),
+            CreateTenantPermissionFilter(),
+            Substitute.For<IProjectionEventPublisher>(),
+            Substitute.For<IMediator>());
+
+        var nonAdminResult = await handler.Handle(command, CancellationToken.None);
+        Assert.False(nonAdminResult.IsSuccess);
+        Assert.Equal(DomainErrorCode.NotFound, nonAdminResult.ErrorCode);
     }
 }

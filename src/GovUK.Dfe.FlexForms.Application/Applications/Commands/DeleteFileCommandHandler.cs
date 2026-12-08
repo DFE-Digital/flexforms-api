@@ -81,11 +81,9 @@ public class DeleteFileCommandHandler(
             }
 
             var isAdmin = permissionCheckerService.IsAdmin();
-            if (application.Status == ApplicationStatus.Deleted || application.DeletedOn is not null)
+            if (!isAdmin && (application.Status == ApplicationStatus.Deleted || application.DeletedOn is not null))
             {
-                return isAdmin
-                    ? Result<bool>.Conflict("Cannot delete files from a deleted application")
-                    : Result<bool>.NotFound("Application not found");
+                return Result<bool>.NotFound("Application not found");
             }
 
             if (application.Status == ApplicationStatus.Submitted && !isAdmin)

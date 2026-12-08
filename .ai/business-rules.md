@@ -46,8 +46,8 @@ Merged from `RolePermissions` + user `Permissions` (`UserPermissionClaimProvider
 ## Submit
 
 - Single submit (`Application.Submit` throws if already submitted or `Deleted`).
-- Post-submit immutability: once `Submitted`, non-admins cannot add responses, upload/delete files, or add/remove contributors (409 Conflict). Admins may still edit `Submitted` applications.
-- Deleted applications: cannot be mutated or submitted by anyone (409 for Admin, 404 for non-Admin), and are hidden from non-admins across listings, preview, files, contributors, and file-validation gate.
+- Post-submit immutability: once `Submitted`, non-admins cannot add responses, upload/delete files, or add/remove contributors (409 Conflict). Same-tenant Admins and SuperAdmins may still edit `Submitted` and `Deleted` applications (preserving their status).
+- Deleted applications: cannot be submitted (`Application.Submit` throws), and non-admins cannot mutate or view them (404 Not Found / excluded from listings, preview, files, contributors, and file-validation gate).
 - File-validation gate (`ApplicationFileValidationPolicy`): `Off` | `FailOnInvalid` | `RequirePassed`.
 - Choose `RequirePassed` only when the tenant validation function runs with availability matching FlexForms, because pending files block submit. Prefer `FailOnInvalid` otherwise.
 - Infected files are deleted before they can remain on a submitted application.

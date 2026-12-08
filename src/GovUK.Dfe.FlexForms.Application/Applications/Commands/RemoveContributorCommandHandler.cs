@@ -87,11 +87,9 @@ public sealed class RemoveContributorCommandHandler(
                 return Result<bool>.NotFound("Application not found");
             }
 
-            if (application.Status == ApplicationStatus.Deleted || application.DeletedOn is not null)
+            if (!isAdmin && (application.Status == ApplicationStatus.Deleted || application.DeletedOn is not null))
             {
-                return isAdmin
-                    ? Result<bool>.Conflict("Cannot remove contributors from a deleted application")
-                    : Result<bool>.NotFound("Application not found");
+                return Result<bool>.NotFound("Application not found");
             }
 
             if (application.Status == ApplicationStatus.Submitted && !isAdmin)

@@ -105,11 +105,9 @@ public sealed class AddContributorCommandHandler(
                 return Result<UserDto>.NotFound("Application not found");
             }
 
-            if (application.Status == ApplicationStatus.Deleted || application.DeletedOn is not null)
+            if (!isAdmin && (application.Status == ApplicationStatus.Deleted || application.DeletedOn is not null))
             {
-                return isAdmin
-                    ? Result<UserDto>.Conflict("Cannot add contributors to a deleted application")
-                    : Result<UserDto>.NotFound("Application not found");
+                return Result<UserDto>.NotFound("Application not found");
             }
 
             if (application.Status == ApplicationStatus.Submitted && !isAdmin)

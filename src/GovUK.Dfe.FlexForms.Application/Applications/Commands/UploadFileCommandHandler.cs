@@ -99,11 +99,9 @@ public class UploadFileCommandHandler(
             }
 
             var isAdmin = permissionCheckerService.IsAdmin();
-            if (application.Status == ApplicationStatus.Deleted || application.DeletedOn is not null)
+            if (!isAdmin && (application.Status == ApplicationStatus.Deleted || application.DeletedOn is not null))
             {
-                return isAdmin
-                    ? Result<UploadDto>.Conflict("Cannot upload files to a deleted application")
-                    : Result<UploadDto>.NotFound("Application not found");
+                return Result<UploadDto>.NotFound("Application not found");
             }
 
             if (application.Status == ApplicationStatus.Submitted && !isAdmin)
