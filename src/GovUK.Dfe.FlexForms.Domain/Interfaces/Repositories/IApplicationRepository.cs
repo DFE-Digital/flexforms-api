@@ -42,6 +42,17 @@ public interface IApplicationRepository : IEaRepository<Application>
         CancellationToken cancellationToken,
         Func<ResponseVersionAppended, CancellationToken, Task>? beforeCommit = null,
         bool allowSubmittedOrDeleted = false);
+
+    /// <summary>
+    /// Executes <paramref name="mutation"/> inside a database transaction after atomically validating
+    /// and write-locking the <see cref="Application"/> row against concurrent submission or deletion
+    /// (when <paramref name="allowSubmittedOrDeleted"/> is <see langword="false"/>).
+    /// </summary>
+    Task<ApplicationLifecycleMutationResult<T>> ExecuteWhileMutableAsync<T>(
+        ApplicationId applicationId,
+        bool allowSubmittedOrDeleted,
+        Func<CancellationToken, Task<T>> mutation,
+        CancellationToken cancellationToken);
 }
 
 public enum AppendResponseOutcome
@@ -56,6 +67,18 @@ public sealed record AppendResponseResult(
     AppendResponseOutcome Outcome,
     string? ApplicationReference = null,
     ApplicationResponse? Response = null);
+
+public enum ApplicationLifecycleOutcome
+{
+    Succeeded,
+    NotFound,
+    Deleted,
+    SubmittedNotAllowed
+}
+
+public sealed record ApplicationLifecycleMutationResult<T>(
+    ApplicationLifecycleOutcome Outcome,
+    T? Value = default);
 
 /// <summary>A response version appended by <see cref="IApplicationRepository.AppendResponseVersionAsync"/>, before commit.</summary>
 public sealed record ResponseVersionAppended(

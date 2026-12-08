@@ -42,7 +42,8 @@ public class UploadFileCommandHandler(
     IHttpContextAccessor httpContextAccessor,
     IPermissionCheckerService permissionCheckerService,
     IFileValidationModeResolver fileValidationModeResolver,
-    ITenantPermissionFilter tenantPermissionFilter)
+    ITenantPermissionFilter tenantPermissionFilter,
+    IApplicationRepository? applicationLifecycleRepository = null)
     : IRequestHandler<UploadFileCommand, Result<UploadDto>>
 {
     public async Task<Result<UploadDto>> Handle(UploadFileCommand request, CancellationToken cancellationToken)
@@ -149,10 +150,6 @@ public class UploadFileCommandHandler(
                 {
                     // Storage deletion failure is acceptable - file may not exist on disk
                 }
-
-                fileFactory.DeleteFile(existingFile);
-                await uploadRepository.RemoveAsync(existingFile, cancellationToken);
-                // Don't commit yet - will commit together with the new file upload
             }
 
             // Upload file to the storage
@@ -182,9 +179,54 @@ public class UploadFileCommandHandler(
                 && fileValidationModeResolver.IsExtensionSubjectToValidation(request.OriginalFileName))
                 upload.RequireExternalValidation();
 
-            await uploadRepository.AddAsync(upload, cancellationToken);
+            var lifecycleRepo = applicationLifecycleRepository ?? applicationRepository as IApplicationRepository;
+            if (lifecycleRepo is not null)
+            {
+                var mutation = await lifecycleRepo.ExecuteWhileMutableAsync(
+                    request.ApplicationId,
+                    allowSubmittedOrDeleted: isAdmin,
+                    async ct =>
+                    {
+                        if (existingFile != null)
+                        {
+                            fileFactory.DeleteFile(existingFile);
+                            await uploadRepository.RemoveAsync(existingFile, ct);
+                        }
 
-            await unitOfWork.CommitAsync(cancellationToken);
+                        await uploadRepository.AddAsync(upload, ct);
+                        await unitOfWork.CommitAsync(ct);
+                        return true;
+                    },
+                    cancellationToken);
+
+                if (mutation.Outcome != ApplicationLifecycleOutcome.Succeeded)
+                {
+                    // Clean up the newly uploaded blob/file if a concurrent submission or deletion won.
+                    try
+                    {
+                        await fileStorageService.DeleteAsync(storagePath, cancellationToken);
+                    }
+                    catch
+                    {
+                        // Best-effort storage cleanup
+                    }
+
+                    return mutation.Outcome == ApplicationLifecycleOutcome.SubmittedNotAllowed
+                        ? Result<UploadDto>.Conflict("Cannot upload files to a submitted application")
+                        : Result<UploadDto>.NotFound("Application not found");
+                }
+            }
+            else
+            {
+                if (existingFile != null)
+                {
+                    fileFactory.DeleteFile(existingFile);
+                    await uploadRepository.RemoveAsync(existingFile, cancellationToken);
+                }
+
+                await uploadRepository.AddAsync(upload, cancellationToken);
+                await unitOfWork.CommitAsync(cancellationToken);
+            }
 
             return Result<UploadDto>.Success(UploadDtoMapper.FromFile(upload));
         }

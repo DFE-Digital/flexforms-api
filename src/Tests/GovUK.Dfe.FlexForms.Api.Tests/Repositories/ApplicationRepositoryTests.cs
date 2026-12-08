@@ -172,6 +172,63 @@ public sealed class ApplicationRepositoryTests : IDisposable
         Assert.Equal(AppendResponseOutcome.NotFound, result.Outcome);
     }
 
+    [Fact]
+    public async Task ExecuteWhileMutableAsync_RejectsSubmittedAndDeleted_WhenNotAllowed_AndSkipsMutation()
+    {
+        await using var sp = CreateServiceProvider();
+        var (submittedId, _) = await SeedApplicationAsync(sp, ApplicationStatus.Submitted);
+
+        await using var scope = sp.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ExternalApplicationsContext>();
+        var repo = new ApplicationRepository(db);
+        var mutationRan = false;
+
+        var result = await repo.ExecuteWhileMutableAsync(
+            submittedId,
+            allowSubmittedOrDeleted: false,
+            _ =>
+            {
+                mutationRan = true;
+                return Task.FromResult(true);
+            },
+            CancellationToken.None);
+
+        Assert.Equal(ApplicationLifecycleOutcome.SubmittedNotAllowed, result.Outcome);
+        Assert.False(mutationRan);
+    }
+
+    [Fact]
+    public async Task ExecuteWhileMutableAsync_AllowsSubmittedAndDeleted_WhenAllowed_WithoutChangingStatusOrRevision()
+    {
+        await using var sp = CreateServiceProvider();
+        var (submittedId, _) = await SeedApplicationAsync(sp, ApplicationStatus.Submitted);
+
+        await using var scope = sp.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ExternalApplicationsContext>();
+        var repo = new ApplicationRepository(db);
+        var mutationRan = false;
+
+        var result = await repo.ExecuteWhileMutableAsync(
+            submittedId,
+            allowSubmittedOrDeleted: true,
+            _ =>
+            {
+                mutationRan = true;
+                return Task.FromResult("ok");
+            },
+            CancellationToken.None);
+
+        Assert.Equal(ApplicationLifecycleOutcome.Succeeded, result.Outcome);
+        Assert.Equal("ok", result.Value);
+        Assert.True(mutationRan);
+
+        await using var verifyScope = sp.CreateAsyncScope();
+        var verifyDb = verifyScope.ServiceProvider.GetRequiredService<ExternalApplicationsContext>();
+        var stored = await verifyDb.Applications.AsNoTracking().SingleAsync(a => a.Id == submittedId);
+        Assert.Equal(ApplicationStatus.Submitted, stored.Status);
+        Assert.Equal(0, stored.SourceRevision);
+    }
+
     private ServiceProvider CreateServiceProvider()
     {
         return new ServiceCollection()

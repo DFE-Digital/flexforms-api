@@ -29,7 +29,8 @@ public class DeleteFileCommandHandler(
     IPermissionCheckerService permissionCheckerService,
     IHttpContextAccessor httpContextAccessor,
     IFileFactory fileFactory,
-    ITenantPermissionFilter tenantPermissionFilter)
+    ITenantPermissionFilter tenantPermissionFilter,
+    IApplicationRepository? applicationLifecycleRepository = null)
     : IRequestHandler<DeleteFileCommand, Result<bool>>
 {
     public async Task<Result<bool>> Handle(DeleteFileCommand request, CancellationToken cancellationToken)
@@ -98,13 +99,39 @@ public class DeleteFileCommandHandler(
                 return Result<bool>.NotFound("File not found");
 
             var storagePath = $"{application.ApplicationReference}/{upload.FileName}";
+
+            var lifecycleRepo = applicationLifecycleRepository ?? applicationRepo as IApplicationRepository;
+            if (lifecycleRepo is not null)
+            {
+                var mutation = await lifecycleRepo.ExecuteWhileMutableAsync(
+                    applicationId,
+                    allowSubmittedOrDeleted: isAdmin,
+                    async ct =>
+                    {
+                        fileFactory.DeleteFile(upload);
+                        await fileRepository.RemoveAsync(upload, ct);
+                        await unitOfWork.CommitAsync(ct);
+                        return true;
+                    },
+                    cancellationToken);
+
+                switch (mutation.Outcome)
+                {
+                    case ApplicationLifecycleOutcome.SubmittedNotAllowed:
+                        return Result<bool>.Conflict("Cannot delete files from a submitted application");
+                    case ApplicationLifecycleOutcome.Deleted:
+                    case ApplicationLifecycleOutcome.NotFound:
+                        return Result<bool>.NotFound("Application not found");
+                }
+            }
+            else
+            {
+                fileFactory.DeleteFile(upload);
+                await fileRepository.RemoveAsync(upload, cancellationToken);
+                await unitOfWork.CommitAsync(cancellationToken);
+            }
+
             await fileStorageService.DeleteAsync(storagePath, cancellationToken);
-
-            fileFactory.DeleteFile(upload);
-
-            await fileRepository.RemoveAsync(upload, cancellationToken);
-            
-            await unitOfWork.CommitAsync(cancellationToken);
 
             return Result<bool>.Success(true);
         }

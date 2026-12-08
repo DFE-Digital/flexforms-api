@@ -13,10 +13,11 @@ namespace GovUK.Dfe.FlexForms.Infrastructure.Migrations;
 /// <para>
 /// Runtime evaluation now requires <c>{tenantId:D}:Any</c> and rejects bare <c>'Any'</c>. This
 /// migration scopes existing bare <c>'Any'</c> rows automatically where the subject user has
-/// <b>exactly one</b> active tenant membership (unambiguous). Rows belonging to multi-tenant users
-/// (2+ active memberships) or users/service accounts with no active membership are intentionally
-/// left untouched — and ignored at runtime — so an administrator can review and re-grant them per
-/// tenant rather than fanning wildcard permissions across unrelated tenants.
+/// membership rows in <b>only one tenant ever</b> (including inactive memberships) and that
+/// membership is currently active (unambiguous). Rows belonging to users with memberships in
+/// multiple tenants (active or inactive) or users/service accounts with no active membership are
+/// intentionally left untouched — and ignored at runtime — so an administrator can review and
+/// re-grant them per tenant rather than assigning a former tenant's wildcard grant to another tenant.
 /// </para>
 /// </summary>
 [DbContext(typeof(ExternalApplicationsContext))]
@@ -29,9 +30,9 @@ public partial class ScopeAnyPermissionsByTenant : Migration
             ;WITH SingleTenantUsers AS (
                 SELECT UserId, LOWER(MIN(CONVERT(nvarchar(36), TenantId))) AS TenantIdText
                 FROM ea.TenantMemberships
-                WHERE IsActive = 1
                 GROUP BY UserId
                 HAVING COUNT(DISTINCT TenantId) = 1
+                   AND MAX(CASE WHEN IsActive = 1 THEN 1 ELSE 0 END) = 1
             )
             INSERT INTO ea.Permissions (
                 PermissionId,
@@ -66,9 +67,9 @@ public partial class ScopeAnyPermissionsByTenant : Migration
             ;WITH SingleTenantUsers AS (
                 SELECT UserId
                 FROM ea.TenantMemberships
-                WHERE IsActive = 1
                 GROUP BY UserId
                 HAVING COUNT(DISTINCT TenantId) = 1
+                   AND MAX(CASE WHEN IsActive = 1 THEN 1 ELSE 0 END) = 1
             )
             DELETE p
             FROM ea.Permissions p

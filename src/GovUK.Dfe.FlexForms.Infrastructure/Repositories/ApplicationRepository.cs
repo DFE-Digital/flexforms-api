@@ -134,6 +134,57 @@ public sealed class ApplicationRepository(ExternalApplicationsContext dbContext)
             application.ApplicationReference,
             response);
     }
+
+    public async Task<ApplicationLifecycleMutationResult<T>> ExecuteWhileMutableAsync<T>(
+        ApplicationId applicationId,
+        bool allowSubmittedOrDeleted,
+        Func<CancellationToken, Task<T>> mutation,
+        CancellationToken cancellationToken)
+    {
+        await using var tx = await DbContext.Database.BeginTransactionAsync(cancellationToken);
+
+        var lockQuery = DbContext.Applications.Where(a => a.Id == applicationId);
+        if (!allowSubmittedOrDeleted)
+        {
+            lockQuery = lockQuery.Where(a =>
+                a.Status != ApplicationStatus.Deleted
+                && a.DeletedOn == null
+                && a.Status != ApplicationStatus.Submitted);
+        }
+
+        // Acquires an exclusive row lock on the Application row without altering its Status or SourceRevision,
+        // serializing file and contributor mutations against concurrent Submit/Delete transitions.
+        var locked = await lockQuery.ExecuteUpdateAsync(
+            setters => setters.SetProperty(a => a.LastModifiedOn, a => a.LastModifiedOn),
+            cancellationToken);
+
+        if (locked == 0)
+        {
+            var current = await DbContext.Applications
+                .AsNoTracking()
+                .Where(a => a.Id == applicationId)
+                .Select(a => new { a.Status, a.DeletedOn })
+                .SingleOrDefaultAsync(cancellationToken);
+
+            await tx.RollbackAsync(cancellationToken);
+
+            if (current is null)
+                return new ApplicationLifecycleMutationResult<T>(ApplicationLifecycleOutcome.NotFound);
+
+            if (!allowSubmittedOrDeleted && (current.Status == ApplicationStatus.Deleted || current.DeletedOn is not null))
+                return new ApplicationLifecycleMutationResult<T>(ApplicationLifecycleOutcome.Deleted);
+
+            if (!allowSubmittedOrDeleted && current.Status == ApplicationStatus.Submitted)
+                return new ApplicationLifecycleMutationResult<T>(ApplicationLifecycleOutcome.SubmittedNotAllowed);
+
+            return new ApplicationLifecycleMutationResult<T>(ApplicationLifecycleOutcome.NotFound);
+        }
+
+        var value = await mutation(cancellationToken);
+        await tx.CommitAsync(cancellationToken);
+
+        return new ApplicationLifecycleMutationResult<T>(ApplicationLifecycleOutcome.Succeeded, value);
+    }
 }
 
 
