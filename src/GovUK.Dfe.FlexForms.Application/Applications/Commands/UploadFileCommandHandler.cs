@@ -84,12 +84,6 @@ public class UploadFileCommandHandler(
             if (application == null)
                 return Result<UploadDto>.NotFound("Application not found");
 
-            // Fetch latest response body for orphan check (optimized query to avoid loading full response history)
-            var latestResponseBody = await new GetApplicationUploadContextByIdQueryObject(request.ApplicationId)
-                .Apply(applicationRepository.Query().AsNoTracking())
-                .Select(a => a.LatestResponseBody)
-                .FirstOrDefaultAsync(cancellationToken);
-
             // Permission check: user must have write permission for this application (File resource)
             if (!permissionCheckerService.HasPermission(ResourceType.ApplicationFiles, request.ApplicationId.Value.ToString(), AccessType.Write))
                 return Result<UploadDto>.Forbid("User does not have permission to upload files for this application");
@@ -122,9 +116,15 @@ public class UploadFileCommandHandler(
 
                 if (existingFile != null)
                 {
-                    // Same-name collision: replace only when the existing file is orphaned (not in the
-                    // latest response) and the caller may remove it — ApplicationFiles Delete, or they
-                    // uploaded the orphan themselves (re-upload after a failed pending upload).
+                    // Same-name collision: re-read the latest response body inside the lifecycle lock so a
+                    // concurrent response append referencing this file cannot be missed, and replace only when
+                    // the existing file is orphaned and the caller may remove it — ApplicationFiles Delete, or
+                    // they uploaded the orphan themselves (re-upload after a failed pending upload).
+                    var latestResponseBody = await new GetApplicationUploadContextByIdQueryObject(request.ApplicationId)
+                        .Apply(applicationRepository.Query().AsNoTracking())
+                        .Select(a => a.LatestResponseBody)
+                        .FirstOrDefaultAsync(ct);
+
                     var isOrphaned = string.IsNullOrEmpty(latestResponseBody) ||
                                      !latestResponseBody.Contains(
                                          existingFile.Id!.Value.ToString(),
