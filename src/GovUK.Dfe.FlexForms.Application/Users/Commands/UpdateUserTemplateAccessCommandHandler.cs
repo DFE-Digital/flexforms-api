@@ -37,7 +37,8 @@ public sealed class UpdateUserTemplateAccessCommandHandler(
     IHttpContextAccessor httpContextAccessor,
     ITenantContextAccessor tenantContextAccessor,
     ITenantAccessAuditWriter accessAuditWriter,
-    IUserCacheInvalidator userCacheInvalidator)
+    IUserCacheInvalidator userCacheInvalidator,
+    ITenantMembershipService? tenantMembershipService = null)
     : IRequestHandler<UpdateUserTemplateAccessCommand, Result<TenantUserDto>>
 {
     public async Task<Result<TenantUserDto>> Handle(
@@ -47,6 +48,7 @@ public sealed class UpdateUserTemplateAccessCommandHandler(
         if (!permissionCheckerService.CanManageUsers())
             return Result<TenantUserDto>.Forbid("Only administrators can update user template access");
 
+        var currentTenant = tenantContextAccessor.CurrentTenant;
         var catalogueIds = await tenantTemplateCatalogue.GetTemplateIdsAsync(cancellationToken);
         var catalogueSet = catalogueIds.ToHashSet();
 
@@ -69,6 +71,18 @@ public sealed class UpdateUserTemplateAccessCommandHandler(
 
         if (user is null)
             return Result<TenantUserDto>.NotFound("User not found");
+
+        TenantMembership? membership = null;
+        if (currentTenant is not null && tenantMembershipService is not null)
+        {
+            membership = await tenantMembershipService.GetActiveMembershipAsync(
+                currentTenant.Id,
+                userId,
+                cancellationToken);
+
+            if (membership is null)
+                return Result<TenantUserDto>.NotFound("User is not an active member of this tenant");
+        }
 
         var grantedById = await ResolveGrantedByUserIdAsync(cancellationToken);
         if (grantedById is null)
@@ -104,11 +118,11 @@ public sealed class UpdateUserTemplateAccessCommandHandler(
             .ToListAsync(cancellationToken);
 
         var templateLookup = templates.ToDictionary(t => t.Id!.Value, t => t);
-        var roleName = user.Role?.Name
+        var roleName = membership?.Role?.Name
+            ?? user.Role?.Name
             ?? Domain.Common.RoleNames.FromRoleId(user.RoleId.Value)
             ?? string.Empty;
 
-        var currentTenant = tenantContextAccessor.CurrentTenant;
         if (currentTenant is not null)
         {
             var actorEmail = httpContextAccessor.HttpContext?.User?.FindFirstValue(ClaimTypes.Email)

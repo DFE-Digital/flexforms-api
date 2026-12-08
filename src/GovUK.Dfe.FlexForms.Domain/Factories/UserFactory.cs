@@ -300,9 +300,11 @@ public class UserFactory : IUserFactory
 
         var when = createdOn ?? DateTime.UtcNow;
 
+        // Tenant Admin roles live on TenantMemberships; Users.RoleId stays the global User shell
+        // so one tenant's Admin assignment can never bleed into another tenant on a shared DB.
         var user = new User(
             id,
-            tenantAdminRoleId,
+            new RoleId(RoleConstants.UserRoleId),
             name,
             email,
             when,
@@ -334,7 +336,6 @@ public class UserFactory : IUserFactory
 
         var when = grantedOn ?? DateTime.UtcNow;
 
-        user.AssignRole(tenantAdminRoleId);
         GrantAdminPermissions(user, grantedBy, when);
     }
 

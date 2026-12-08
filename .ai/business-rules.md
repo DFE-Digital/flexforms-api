@@ -14,7 +14,7 @@
 | Role | Scope | Rule |
 |------|-------|------|
 | SuperAdmin | Platform | `Users.RoleId` = `RoleConstants.AdminRoleId` (`B32B38CA-B90B-4DBF-A788-B4280F0641EF`). Not tenant-assignable. |
-| Admin | Tenant | Tenant-scoped `Roles` row + `TenantMembership`. **Never** assign the global Admin GUID as tenant Admin. |
+| Admin | Tenant | Tenant-scoped `Roles` row + `TenantMembership`. **Never** assign the global Admin GUID as tenant Admin, and never copy a tenant-scoped Admin role ID into global `Users.RoleId` (it stays `RoleConstants.UserRoleId`). Assigning the tenant `Admin` role requires an interactive SuperAdmin (`AssignUserRoleCommandHandler` returns 403 for Tenant Admins). |
 | User | Tenant | Default self-registration membership. |
 | Custom | Tenant | Named roles + `RolePermissions`. |
 | Caseworker | Legacy | Not assignable; name may persist in tests/docs. |
@@ -28,6 +28,8 @@ Self-registration template access (`SelfRegistrationAccessRules` / `SelfRegistra
 ## Permissions
 
 Claim format: `{ResourceType}:{ResourceKey}:{AccessType}` e.g. `Template:Any:Manage`, `Template:{guid}:Read`.
+
+User-level tenant-wide `"Any"` grants are persisted in `Permissions.ResourceKey` as `{tenantId:D}:Any` (`TenantScopedIdentityKey.CombineAny`) and projected back to `"Any"` on JWT claims and DTOs (`ToClaimResourceKey`). `TenantPermissionFilter` only honours `{tenantId:D}:Any` for the current tenant; bare `"Any"` rows match no tenant.
 
 Merged from `RolePermissions` + user `Permissions` (`UserPermissionClaimProvider`). Evaluated by `PermissionClaimEvaluator` / policy handlers.
 
@@ -43,7 +45,9 @@ Merged from `RolePermissions` + user `Permissions` (`UserPermissionClaimProvider
 
 ## Submit
 
-- Single submit (`Application.Submit` throws if already submitted).
+- Single submit (`Application.Submit` throws if already submitted or `Deleted`).
+- Post-submit immutability: once `Submitted`, non-admins cannot add responses, upload/delete files, or add/remove contributors (409 Conflict). Same-tenant Admins and SuperAdmins may still edit `Submitted` and `Deleted` applications (preserving their status).
+- Deleted applications: cannot be submitted (`Application.Submit` throws), and non-admins cannot mutate or view them (404 Not Found / excluded from listings, preview, files, contributors, and file-validation gate).
 - File-validation gate (`ApplicationFileValidationPolicy`): `Off` | `FailOnInvalid` | `RequirePassed`.
 - Choose `RequirePassed` only when the tenant validation function runs with availability matching FlexForms, because pending files block submit. Prefer `FailOnInvalid` otherwise.
 - Infected files are deleted before they can remain on a submitted application.

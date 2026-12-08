@@ -141,12 +141,30 @@ internal static class ApplicationListingTestHelper
         ITenantContextAccessor tenantContextAccessor,
         IUserAccessibleTemplateService accessibleTemplateService,
         ICacheService<IRedisCacheType>? cache = null,
-        ITenantTemplateCatalogue? tenantTemplateCatalogue = null)
+        ITenantTemplateCatalogue? tenantTemplateCatalogue = null,
+        IHttpContextAccessor? httpContextAccessor = null,
+        string? callerEmail = null)
     {
         cache ??= Substitute.For<ICacheService<IRedisCacheType>>();
         ConfigurePassthroughCache(cache, nameof(GetApplicationsForUserQueryHandler));
         tenantTemplateCatalogue ??= CreateTemplateCatalogue();
         tenantContextAccessor = EnsureTenant(tenantContextAccessor);
+
+        if (httpContextAccessor is null && callerEmail is not null)
+        {
+            httpContextAccessor = Substitute.For<IHttpContextAccessor>();
+            var httpContext = new DefaultHttpContext
+            {
+                User = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(
+                    [new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.Email, callerEmail)],
+                    "TestAuth"))
+            };
+            httpContextAccessor.HttpContext.Returns(httpContext);
+        }
+        else if (httpContextAccessor is null)
+        {
+            permissionCheckerService.CanReadAllApplications().Returns(true);
+        }
 
         return new GetApplicationsForUserQueryHandler(
             userRepo,
@@ -157,7 +175,8 @@ internal static class ApplicationListingTestHelper
             tenantContextAccessor,
             accessibleTemplateService,
             tenantTemplateCatalogue,
-            Substitute.For<ILogger<GetApplicationsForUserQueryHandler>>());
+            Substitute.For<ILogger<GetApplicationsForUserQueryHandler>>(),
+            httpContextAccessor);
     }
 
     internal static GetApplicationsForUserByExternalProviderIdQueryHandler CreateGetApplicationsForUserByExternalProviderIdQueryHandler(

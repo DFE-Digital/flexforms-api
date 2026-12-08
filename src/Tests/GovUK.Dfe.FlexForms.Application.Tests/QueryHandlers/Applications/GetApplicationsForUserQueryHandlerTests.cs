@@ -395,4 +395,85 @@ public class GetApplicationsForUserQueryHandlerTests
         // Per request: user lookup + application IDs + template permissions (cache passthrough in tests).
         userRepo.Received(6).Query();
     }
+
+    [Fact]
+    public async Task Handle_ShouldForbid_WhenNonAdminRequestsAnotherUsersEmail()
+    {
+        var userRepo = Substitute.For<IEaRepository<User>>();
+        var appRepo = Substitute.For<IEaRepository<Domain.Entities.Application>>();
+        var tenantContextAccessor = Substitute.For<ITenantContextAccessor>();
+        var permissionCheckerService = Substitute.For<IPermissionCheckerService>();
+        permissionCheckerService.CanReadAllApplications().Returns(false);
+
+        var handler = ApplicationListingTestHelper.CreateGetApplicationsForUserQueryHandler(
+            userRepo,
+            permissionCheckerService,
+            appRepo,
+            tenantContextAccessor,
+            ApplicationListingTestHelper.CreateEmptyAccessibleTemplateService(),
+            callerEmail: "alice@example.com");
+
+        var result = await handler.Handle(new GetApplicationsForUserQuery("bob@example.com"), CancellationToken.None);
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal(DomainErrorCode.Forbidden, result.ErrorCode);
+    }
+
+    [Fact]
+    public async Task Handle_ShouldExcludeDeletedApplications_WhenCallerIsNotAdmin()
+    {
+        var userId = new UserId(Guid.NewGuid());
+        var user = new User(userId, new RoleId(Guid.NewGuid()), "Alice", "alice@example.com", DateTime.UtcNow, null, null, null);
+        var templateId = new TemplateId(Guid.NewGuid());
+
+        var activeApp = new Domain.Entities.Application(
+            new Domain.ValueObjects.ApplicationId(Guid.NewGuid()),
+            "APP-ACTIVE",
+            new TemplateVersionId(Guid.NewGuid()),
+            DateTime.UtcNow,
+            userId,
+            ApplicationStatus.InProgress);
+        var deletedApp = new Domain.Entities.Application(
+            new Domain.ValueObjects.ApplicationId(Guid.NewGuid()),
+            "APP-DELETED",
+            new TemplateVersionId(Guid.NewGuid()),
+            DateTime.UtcNow,
+            userId,
+            ApplicationStatus.Deleted);
+        ApplicationListingTestHelper.AttachTemplateVersion(activeApp, templateId, userId);
+        ApplicationListingTestHelper.AttachTemplateVersion(deletedApp, templateId, userId);
+
+        var backing = typeof(User).GetField("_permissions", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+        backing.SetValue(user, new List<Permission>
+        {
+            new(new PermissionId(Guid.NewGuid()), userId, activeApp.Id!, activeApp.Id!.Value.ToString(), ResourceType.Application, AccessType.Read, DateTime.UtcNow, userId),
+            new(new PermissionId(Guid.NewGuid()), userId, deletedApp.Id!, deletedApp.Id!.Value.ToString(), ResourceType.Application, AccessType.Read, DateTime.UtcNow, userId)
+        });
+
+        var userRepo = Substitute.For<IEaRepository<User>>();
+        userRepo.Query().Returns(new List<User> { user }.AsQueryable().BuildMock());
+        var appRepo = Substitute.For<IEaRepository<Domain.Entities.Application>>();
+        appRepo.Query().Returns(new List<Domain.Entities.Application> { activeApp, deletedApp }.AsQueryable().BuildMock());
+        var permissionCheckerService = Substitute.For<IPermissionCheckerService>();
+        permissionCheckerService.IsAdmin().Returns(false);
+
+        var handler = ApplicationListingTestHelper.CreateGetApplicationsForUserQueryHandler(
+            userRepo,
+            permissionCheckerService,
+            appRepo,
+            Substitute.For<ITenantContextAccessor>(),
+            ApplicationListingTestHelper.CreateAccessibleTemplateService(templateId),
+            callerEmail: "alice@example.com");
+
+        var allResult = await handler.Handle(new GetApplicationsForUserQuery("alice@example.com"), CancellationToken.None);
+        Assert.True(allResult.IsSuccess);
+        Assert.Single(allResult.Value!.Items);
+        Assert.Equal("APP-ACTIVE", allResult.Value.Items.Single().ApplicationReference);
+
+        var deletedFilterResult = await handler.Handle(
+            new GetApplicationsForUserQuery("alice@example.com", Search: new ApplicationListingSearchCriteria(Status: ApplicationStatus.Deleted)),
+            CancellationToken.None);
+        Assert.True(deletedFilterResult.IsSuccess);
+        Assert.Empty(deletedFilterResult.Value!.Items);
+    }
 }

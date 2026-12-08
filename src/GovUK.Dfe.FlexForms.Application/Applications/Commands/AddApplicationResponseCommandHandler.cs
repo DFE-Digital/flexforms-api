@@ -5,6 +5,7 @@ using GovUK.Dfe.FlexForms.Domain.Interfaces;
 using GovUK.Dfe.FlexForms.Domain.Interfaces.Repositories;
 using GovUK.Dfe.FlexForms.Domain.Services;
 using MediatR;
+using Microsoft.EntityFrameworkCore;
 using GovUK.Dfe.FlexForms.Application.Common.Behaviours;
 using GovUK.Dfe.FlexForms.Application.Services;
 using ApplicationId = GovUK.Dfe.FlexForms.Domain.ValueObjects.ApplicationId;
@@ -56,6 +57,26 @@ public sealed class AddApplicationResponseCommandHandler(
             }
 
             var applicationId = new ApplicationId(request.ApplicationId);
+            var appState = await applicationRepository.Query()
+                .AsNoTracking()
+                .Where(a => a.Id == applicationId)
+                .Select(a => new { a.Status, a.DeletedOn })
+                .FirstOrDefaultAsync(cancellationToken);
+
+            if (appState is null)
+                return Result<ApplicationResponseDto>.NotFound("Application not found");
+
+            var isAdmin = permissionCheckerService.IsAdmin();
+            if (!isAdmin && (appState.Status == ApplicationStatus.Deleted || appState.DeletedOn is not null))
+            {
+                return Result<ApplicationResponseDto>.NotFound("Application not found");
+            }
+
+            if (appState.Status == ApplicationStatus.Submitted && !isAdmin)
+            {
+                return Result<ApplicationResponseDto>.Conflict("Cannot modify a submitted application");
+            }
+
             var decodedResponseBody = System.Text.Encoding.UTF8.GetString(System.Convert.FromBase64String(request.ResponseBody));
 
             var append = responseAppender.Create(applicationId, decodedResponseBody, dbUser.Id!);
@@ -76,10 +97,17 @@ public sealed class AddApplicationResponseCommandHandler(
                         appended.TemplateId,
                         appended.TemplateVersionId,
                         append.Now),
-                    ct));
+                    ct),
+                allowSubmittedOrDeleted: isAdmin);
 
-            if (persisted is null)
-                return Result<ApplicationResponseDto>.NotFound("Application not found");
+            switch (persisted.Outcome)
+            {
+                case AppendResponseOutcome.SubmittedNotAllowed:
+                    return Result<ApplicationResponseDto>.Conflict("Cannot modify a submitted application");
+                case AppendResponseOutcome.Deleted:
+                case AppendResponseOutcome.NotFound:
+                    return Result<ApplicationResponseDto>.NotFound("Application not found");
+            }
 
             await mediator.Publish(append.DomainEvent, cancellationToken);
 
@@ -88,7 +116,8 @@ public sealed class AddApplicationResponseCommandHandler(
                 dbUser.ExternalProviderId,
                 cancellationToken);
 
-            var (applicationReference, newResponse) = persisted.Value;
+            var applicationReference = persisted.ApplicationReference!;
+            var newResponse = persisted.Response!;
 
             return Result<ApplicationResponseDto>.Success(new ApplicationResponseDto(
                 newResponse.Id!.Value,

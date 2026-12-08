@@ -148,6 +148,13 @@ public sealed class SetUserPermissionsCommandHandler(
                 {
                     resourceKey = TenantScopedIdentityKey.Combine(tenant.Id, resourceKey);
                 }
+                else if (string.Equals(
+                             resourceKey,
+                             PermissionConstants.AnyResourceKey,
+                             StringComparison.OrdinalIgnoreCase))
+                {
+                    resourceKey = TenantScopedIdentityKey.CombineAny(tenant.Id);
+                }
 
                 ApplicationId? applicationId = null;
                 if ((grant.ResourceType is ResourceType.Application or ResourceType.ApplicationFiles)
@@ -228,9 +235,10 @@ public sealed class SetUserPermissionsCommandHandler(
             }
 
             case ResourceType.Template:
+            case ResourceType.FileValidation:
             {
                 if (!Guid.TryParse(key, out var templateGuid))
-                    return "Template resource key must be a valid template id.";
+                    return $"{resourceType} resource key must be a valid template id.";
 
                 if (!await tenantTemplateCatalogue.ContainsAsync(new TemplateId(templateGuid), cancellationToken))
                     return $"Template '{key}' was not found in the current tenant.";

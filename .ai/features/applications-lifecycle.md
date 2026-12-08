@@ -32,7 +32,10 @@ Web form engine orchestrates pages then calls these APIs. Prism consumes revisio
 
 ## 6. Rules
 
-Single submit. Delete blocked if already deleted. Owner change preserves `LastModifiedOn` after submit. File-validation gate on submit.
+- Single submit (`Application.Submit` throws if already submitted or `Deleted`).
+- Post-submit & deleted immutability (**Verified**): `AddApplicationResponseCommandHandler`, `UploadFileCommandHandler`, `DeleteFileCommandHandler`, `AddContributorCommandHandler`, and `RemoveContributorCommandHandler` reject `Submitted` (409 Conflict) and `Deleted` (404 Not Found) applications for non-admins, while same-tenant Admins and SuperAdmins may still edit both `Submitted` and `Deleted` applications (preserving their status). `ApplicationRepository.AppendResponseVersionAsync` (for answer saves) and `ApplicationRepository.ExecuteWhileMutableAsync` (for submit, file upload/delete, and contributor add/remove) enforce the Deleted and Submitted predicates atomically inside a write-locked `ExecuteUpdateAsync` transaction when `allowSubmittedOrDeleted: false`, serializing submit's file-validation gate, file storage mutations, and contributor permission changes against concurrent Submit/Delete transitions. `DomainEventDispatcherInterceptor` defers domain events raised during an explicit transaction until the transaction is committed and disposed (`ExternalApplicationsContext.DispatchDeferredDomainEventsAsync`), and discards them on rollback/failure (`ClearDeferredDomainEvents` / `IDbTransactionInterceptor`), so emails and virus-scan requests never fire for uncommitted changes.
+- Deleted applications (**Verified**): blocked from `Submit` (`Application.Submit` throws) and hidden from non-admins across listings (`GetApplicationsForUser*`, `GetApplicationsByTemplate`, using `_adm0`/`_adm1` cache keys and `ApplicationListingQueryBuilder.ExcludeDeleted`) and single-application endpoints (preview HTML, contributors, file list/download, file-validation gate → 404).
+- Delete blocked if already deleted. Owner change preserves `LastModifiedOn` after submit. File-validation gate on submit.
 
 ## 7. Edge cases
 

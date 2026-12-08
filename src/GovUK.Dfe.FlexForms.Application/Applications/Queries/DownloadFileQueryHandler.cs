@@ -75,6 +75,12 @@ public class DownloadFileQueryHandler(
                 return Result<DownloadFileResult>.NotFound("Application not found");
             }
 
+            if ((application.Status == ApplicationStatus.Deleted || application.DeletedOn is not null)
+                && !permissionCheckerService.IsAdmin())
+            {
+                return Result<DownloadFileResult>.NotFound("Application not found");
+            }
+
             var upload = new GetFileByIdQueryObject(new FileId(request.FileId))
                 .Apply(uploadRepository.Query())
                 .FirstOrDefault();

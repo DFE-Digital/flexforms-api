@@ -57,11 +57,70 @@ public class DomainEventDispatcherInterceptorOutboxTests : IDisposable
         Assert.Equal(0, await context.Set<OutboxMessage>().CountAsync());
     }
 
-    private TestDbContext CreateContext(IMediator mediator)
+    [Fact]
+    public async Task SaveChangesAsync_InsideExplicitTransaction_DefersDomainEventsUntilTransactionCommit()
+    {
+        var mediator = Substitute.For<IMediator>();
+        var interceptor = new DomainEventDispatcherInterceptor(mediator);
+        await using var context = CreateContext(mediator, interceptor);
+
+        mediator
+            .When(m => m.Publish(Arg.Any<IDomainEvent>(), Arg.Any<CancellationToken>()))
+            .Do(_ => AddOutboxMessage(context));
+
+        await using (var tx = await context.Database.BeginTransactionAsync())
+        {
+            var aggregate = new TestAggregate { Id = Guid.NewGuid() };
+            aggregate.Raise(new TestDomainEvent(DateTime.UtcNow));
+            context.Aggregates.Add(aggregate);
+
+            await context.SaveChangesAsync();
+
+            // Still inside an uncommitted transaction: external handlers must not have fired yet.
+            await mediator.DidNotReceive().Publish(Arg.Any<IDomainEvent>(), Arg.Any<CancellationToken>());
+
+            await tx.CommitAsync();
+        }
+
+        await interceptor.DispatchDeferredAsync(context);
+
+        await mediator.Received(1).Publish(Arg.Any<IDomainEvent>(), Arg.Any<CancellationToken>());
+
+        await using var verify = CreateContext(Substitute.For<IMediator>());
+        Assert.Equal(1, await verify.Set<OutboxMessage>().CountAsync());
+        Assert.Equal(1, await verify.Aggregates.CountAsync());
+    }
+
+    [Fact]
+    public async Task SaveChangesAsync_InsideExplicitTransaction_DiscardsDomainEventsOnRollback()
+    {
+        var mediator = Substitute.For<IMediator>();
+        var interceptor = new DomainEventDispatcherInterceptor(mediator);
+        await using var context = CreateContext(mediator, interceptor);
+
+        await using (var tx = await context.Database.BeginTransactionAsync())
+        {
+            var aggregate = new TestAggregate { Id = Guid.NewGuid() };
+            aggregate.Raise(new TestDomainEvent(DateTime.UtcNow));
+            context.Aggregates.Add(aggregate);
+
+            await context.SaveChangesAsync();
+            await tx.RollbackAsync();
+        }
+
+        await interceptor.DispatchDeferredAsync(context);
+
+        await mediator.DidNotReceive().Publish(Arg.Any<IDomainEvent>(), Arg.Any<CancellationToken>());
+
+        await using var verify = CreateContext(Substitute.For<IMediator>());
+        Assert.Equal(0, await verify.Aggregates.CountAsync());
+    }
+
+    private TestDbContext CreateContext(IMediator mediator, DomainEventDispatcherInterceptor? interceptor = null)
     {
         var options = new DbContextOptionsBuilder<TestDbContext>()
             .UseSqlite(_connection)
-            .AddInterceptors(new DomainEventDispatcherInterceptor(mediator))
+            .AddInterceptors(interceptor ?? new DomainEventDispatcherInterceptor(mediator))
             .Options;
 
         var context = new TestDbContext(options);

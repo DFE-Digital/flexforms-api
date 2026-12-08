@@ -29,7 +29,8 @@ public class DeleteFileCommandHandler(
     IPermissionCheckerService permissionCheckerService,
     IHttpContextAccessor httpContextAccessor,
     IFileFactory fileFactory,
-    ITenantPermissionFilter tenantPermissionFilter)
+    ITenantPermissionFilter tenantPermissionFilter,
+    IApplicationRepository? applicationLifecycleRepository = null)
     : IRequestHandler<DeleteFileCommand, Result<bool>>
 {
     public async Task<Result<bool>> Handle(DeleteFileCommand request, CancellationToken cancellationToken)
@@ -80,22 +81,51 @@ public class DeleteFileCommandHandler(
                 return Result<bool>.NotFound("Application not found");
             }
 
-            var upload = await new GetFileByIdQueryObject(new FileId(request.FileId))
-                .Apply(fileRepository.Query())
-                .FirstOrDefaultAsync(cancellationToken);
-            if (upload == null || upload.ApplicationId != applicationId)
-                return Result<bool>.NotFound("File not found");
+            var isAdmin = permissionCheckerService.IsAdmin();
+            if (!isAdmin && (application.Status == ApplicationStatus.Deleted || application.DeletedOn is not null))
+            {
+                return Result<bool>.NotFound("Application not found");
+            }
 
-            var storagePath = $"{application.ApplicationReference}/{upload.FileName}";
-            await fileStorageService.DeleteAsync(storagePath, cancellationToken);
+            if (application.Status == ApplicationStatus.Submitted && !isAdmin)
+            {
+                return Result<bool>.Conflict("Cannot delete files from a submitted application");
+            }
 
-            fileFactory.DeleteFile(upload);
+            async Task<Result<bool>> DeleteLockedFileAsync(CancellationToken ct)
+            {
+                var upload = await new GetFileByIdQueryObject(new FileId(request.FileId))
+                    .Apply(fileRepository.Query())
+                    .FirstOrDefaultAsync(ct);
+                if (upload == null || upload.ApplicationId != applicationId)
+                    return Result<bool>.NotFound("File not found");
 
-            await fileRepository.RemoveAsync(upload, cancellationToken);
-            
-            await unitOfWork.CommitAsync(cancellationToken);
+                var storagePath = $"{application.ApplicationReference}/{upload.FileName}";
+                await fileStorageService.DeleteAsync(storagePath, ct);
+                fileFactory.DeleteFile(upload);
+                await fileRepository.RemoveAsync(upload, ct);
+                await unitOfWork.CommitAsync(ct);
+                return Result<bool>.Success(true);
+            }
 
-            return Result<bool>.Success(true);
+            var lifecycleRepo = applicationLifecycleRepository ?? applicationRepo as IApplicationRepository;
+            if (lifecycleRepo is not null)
+            {
+                var mutation = await lifecycleRepo.ExecuteWhileMutableAsync(
+                    applicationId,
+                    allowSubmittedOrDeleted: isAdmin,
+                    DeleteLockedFileAsync,
+                    cancellationToken);
+
+                return mutation.Outcome switch
+                {
+                    ApplicationLifecycleOutcome.Succeeded => mutation.Value!,
+                    ApplicationLifecycleOutcome.SubmittedNotAllowed => Result<bool>.Conflict("Cannot delete files from a submitted application"),
+                    _ => Result<bool>.NotFound("Application not found")
+                };
+            }
+
+            return await DeleteLockedFileAsync(cancellationToken);
         }
         catch (Exception e)
         {

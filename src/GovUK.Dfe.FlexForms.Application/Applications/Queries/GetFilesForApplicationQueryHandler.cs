@@ -68,6 +68,12 @@ public class GetFilesForApplicationQueryHandler(
             return Result<IReadOnlyCollection<UploadDto>>.NotFound("Application not found");
         }
 
+        if ((application.Status == ApplicationStatus.Deleted || application.DeletedOn is not null)
+            && !permissionCheckerService.IsAdmin())
+        {
+            return Result<IReadOnlyCollection<UploadDto>>.NotFound("Application not found");
+        }
+
         // Permission check: user must have read permission for this application (File resource)
         if (!permissionCheckerService.HasPermission(ResourceType.ApplicationFiles, application.Id!.Value.ToString(), AccessType.Read))
             return Result<IReadOnlyCollection<UploadDto>>.Forbid("User does not have permission to list files for this application");

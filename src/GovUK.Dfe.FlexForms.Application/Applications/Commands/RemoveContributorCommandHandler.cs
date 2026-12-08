@@ -29,7 +29,8 @@ public sealed class RemoveContributorCommandHandler(
     IUserFactory userFactory,
     IUserCacheInvalidator userCacheInvalidator,
     ITenantPermissionFilter tenantPermissionFilter,
-    IUnitOfWork unitOfWork) : IRequestHandler<RemoveContributorCommand, Result<bool>>
+    IUnitOfWork unitOfWork,
+    IApplicationRepository? applicationLifecycleRepository = null) : IRequestHandler<RemoveContributorCommand, Result<bool>>
 {
     public async Task<Result<bool>> Handle(
         RemoveContributorCommand request,
@@ -87,8 +88,21 @@ public sealed class RemoveContributorCommandHandler(
                 return Result<bool>.NotFound("Application not found");
             }
 
+            if (!isAdmin && (application.Status == ApplicationStatus.Deleted || application.DeletedOn is not null))
+            {
+                return Result<bool>.NotFound("Application not found");
+            }
+
+            if (application.Status == ApplicationStatus.Submitted && !isAdmin)
+            {
+                return Result<bool>.Conflict("Cannot remove contributors from a submitted application");
+            }
+
             // Get the contributor to remove
             var contributorId = new UserId(request.UserId);
+            if (contributorId == application.CreatedBy)
+                return Result<bool>.Validation("Cannot remove the application owner as a contributor");
+
             var contributor = await (new GetUserWithAllPermissionsByUserIdQueryObject(contributorId))
                 .Apply(userRepo.Query())
                 .FirstOrDefaultAsync(cancellationToken);
@@ -96,30 +110,61 @@ public sealed class RemoveContributorCommandHandler(
             if (contributor is null)
                 return Result<bool>.NotFound("Contributor not found");
 
-            // Check if contributor has permission for this application
+            // Remove both Application and ApplicationFiles permissions for this application so a
+            // removed contributor cannot retain file upload/download/delete access via the API.
+            var applicationKey = applicationId.Value.ToString();
             var permissions = contributor.Permissions
-                .Where(p => p.ApplicationId == applicationId && p.ResourceType == ResourceType.Application)
+                .Where(p =>
+                    p.ResourceType is ResourceType.Application or ResourceType.ApplicationFiles
+                    && (p.ApplicationId == applicationId
+                        || string.Equals(p.ResourceKey, applicationKey, StringComparison.OrdinalIgnoreCase)))
                 .ToList();
 
             if (!permissions.Any())
                 return Result<bool>.Forbid("Contributor does not have permission for this application");
 
-            // Remove all permissions for this application
-            var allRemoved = true;
-            foreach (var permission in permissions)
+            var lifecycleRepo = applicationLifecycleRepository ?? applicationRepo as IApplicationRepository;
+            if (lifecycleRepo is not null)
             {
-                var removed = userFactory.RemovePermissionFromUser(contributor, permission);
-                if (!removed)
+                var mutation = await lifecycleRepo.ExecuteWhileMutableAsync(
+                    applicationId,
+                    allowSubmittedOrDeleted: isAdmin,
+                    async ct =>
+                    {
+                        foreach (var permission in permissions)
+                        {
+                            if (!userFactory.RemovePermissionFromUser(contributor, permission))
+                                return false;
+                        }
+
+                        await unitOfWork.CommitAsync(ct);
+                        return true;
+                    },
+                    cancellationToken);
+
+                switch (mutation.Outcome)
                 {
-                    allRemoved = false;
-                    break;
+                    case ApplicationLifecycleOutcome.SubmittedNotAllowed:
+                        return Result<bool>.Conflict("Cannot remove contributors from a submitted application");
+                    case ApplicationLifecycleOutcome.Deleted:
+                    case ApplicationLifecycleOutcome.NotFound:
+                        return Result<bool>.NotFound("Application not found");
                 }
+
+                if (!mutation.Value)
+                    return Result<bool>.Failure("Failed to remove contributor permissions");
             }
+            else
+            {
+                // Remove all permissions for this application
+                foreach (var permission in permissions)
+                {
+                    if (!userFactory.RemovePermissionFromUser(contributor, permission))
+                        return Result<bool>.Failure("Failed to remove contributor permissions");
+                }
 
-            if (!allRemoved)
-                return Result<bool>.Failure("Failed to remove contributor permissions");
-
-            await unitOfWork.CommitAsync(cancellationToken);
+                await unitOfWork.CommitAsync(cancellationToken);
+            }
 
             await userCacheInvalidator.InvalidateForUserAsync(
                 contributor.Email,

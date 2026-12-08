@@ -279,6 +279,7 @@ public class AssignUserRoleCommandHandlerTests
         IHttpContextAccessor httpContextAccessor)
     {
         permissionCheckerService.CanManageUsers().Returns(true);
+        permissionCheckerService.IsInteractivePlatformAdmin().Returns(true);
 
         var grantedOn = DateTime.UtcNow;
         var adminUser = new User(
@@ -293,7 +294,7 @@ public class AssignUserRoleCommandHandlerTests
 
         var createdUser = new User(
             new UserId(Guid.NewGuid()),
-            new RoleId(RoleConstants.AdminRoleId),
+            new RoleId(RoleConstants.UserRoleId),
             name,
             email,
             grantedOn,
@@ -331,6 +332,55 @@ public class AssignUserRoleCommandHandlerTests
         provisioner.Received(1).CreateUser(Arg.Is<RoleAssignmentRequest>(r =>
             r.TenantRoleId != null
             && !RoleNames.IsPlatformSuperAdminRoleId(r.TenantRoleId.Value)));
+    }
+
+    [Theory]
+    [CustomAutoData(typeof(UserCustomization))]
+    public async Task Handle_ShouldForbid_WhenTenantAdminAttemptsToAssignAdminRole(
+        string adminEmail,
+        string email,
+        string name,
+        UserId adminUserId,
+        IEaRepository<User> userRepo,
+        IUnitOfWork unitOfWork,
+        IPermissionCheckerService permissionCheckerService,
+        IUserRoleProvisioner provisioner,
+        IUserRoleProvisionerRegistry roleProvisionerRegistry,
+        IHttpContextAccessor httpContextAccessor)
+    {
+        permissionCheckerService.CanManageUsers().Returns(true);
+        permissionCheckerService.IsInteractivePlatformAdmin().Returns(false);
+
+        var adminUser = new User(
+            adminUserId,
+            new RoleId(RoleConstants.UserRoleId),
+            "Tenant Admin",
+            adminEmail,
+            DateTime.UtcNow,
+            null,
+            null,
+            null);
+
+        var users = new List<User> { adminUser }.AsQueryable().BuildMockDbSet();
+        userRepo.Query().Returns(users);
+        SetupHttpContext(httpContextAccessor, adminEmail);
+
+        provisioner.RoleName.Returns(RoleNames.Admin);
+        roleProvisionerRegistry.GetProvisioner(RoleNames.Admin).Returns(provisioner);
+
+        var handler = CreateHandler(
+            userRepo,
+            unitOfWork,
+            permissionCheckerService,
+            roleProvisionerRegistry,
+            httpContextAccessor);
+
+        var result = await handler.Handle(
+            new AssignUserRoleCommand(email, name, RoleNames.Admin, null),
+            CancellationToken.None);
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal(DomainErrorCode.Forbidden, result.ErrorCode);
     }
 
     [Theory]
@@ -657,12 +707,25 @@ public class AssignUserRoleCommandHandlerTests
         roleProvisionerRegistry.GetProvisioner(RoleNames.User).Returns(provisioner);
 
         var auditWriter = Substitute.For<ITenantAccessAuditWriter>();
+        var membershipService = CreateMembershipService();
+        var userRole = new Role(new RoleId(RoleConstants.UserRoleId), RoleNames.User, null, true);
+        var existingMembership = new TenantMembership(
+            new TenantMembershipId(Guid.NewGuid()),
+            Guid.NewGuid(),
+            existingUserId,
+            userRole.Id!,
+            grantedOn);
+        existingMembership.GetType().GetProperty(nameof(TenantMembership.Role))?.SetValue(existingMembership, userRole);
+        membershipService.GetActiveMembershipAsync(Arg.Any<Guid>(), existingUserId, Arg.Any<CancellationToken>())
+            .Returns(existingMembership);
+
         var handler = CreateHandler(
             userRepo,
             unitOfWork,
             permissionCheckerService,
             roleProvisionerRegistry,
             httpContextAccessor,
+            membershipService: membershipService,
             accessAuditWriter: auditWriter);
 
         var result = await handler.Handle(

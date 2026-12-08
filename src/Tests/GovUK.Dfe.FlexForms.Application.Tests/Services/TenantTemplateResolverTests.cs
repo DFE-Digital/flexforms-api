@@ -309,18 +309,28 @@ public class UserAccessibleTemplateServiceTests
     [Fact]
     public async Task GetAccessibleTemplateIdsAsync_ShouldReturnFullCatalogue_WhenUserHasTemplateAnyGrant()
     {
+        var tenantId = Guid.NewGuid();
         var catalogue = Substitute.For<ITenantTemplateCatalogue>();
         catalogue.GetTemplateIdsAsync(Arg.Any<CancellationToken>())
             .Returns(new[] { TemplateA, TemplateB }.AsReadOnly());
+        var tenantAccessor = Substitute.For<ITenantContextAccessor>();
+        tenantAccessor.CurrentTenant.Returns(new TenantConfiguration(
+            tenantId,
+            "TestTenant",
+            new ConfigurationBuilder().Build(),
+            []));
 
-        var service = new UserAccessibleTemplateService(catalogue, CreatePermissionChecker(canManageTemplates: false));
+        var service = new UserAccessibleTemplateService(
+            catalogue,
+            CreatePermissionChecker(canManageTemplates: false),
+            tenantAccessor);
         var permissions = new[]
         {
             new Permission(
                 new PermissionId(Guid.NewGuid()),
                 new UserId(Guid.NewGuid()),
                 applicationId: null,
-                PermissionConstants.AnyResourceKey,
+                TenantScopedIdentityKey.CombineAny(tenantId),
                 ResourceType.Template,
                 AccessType.Write,
                 DateTime.UtcNow,

@@ -68,6 +68,13 @@ internal static class ApplicationListingQueryBuilder
             .Apply(appRepo.Query().AsNoTracking());
 
     /// <summary>
+    /// Excludes soft-deleted applications from listings visible to non-admin callers.
+    /// </summary>
+    internal static IQueryable<Domain.Entities.Application> ExcludeDeleted(
+        IQueryable<Domain.Entities.Application> query) =>
+        query.Where(a => a.Status != ApplicationStatus.Deleted && a.DeletedOn == null);
+
+    /// <summary>
     /// Applies optional listing search filters using composable query objects.
     /// </summary>
     internal static IQueryable<Domain.Entities.Application> ApplySearchFilters(

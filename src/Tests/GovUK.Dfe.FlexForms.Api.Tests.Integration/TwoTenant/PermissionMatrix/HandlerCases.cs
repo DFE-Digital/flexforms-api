@@ -98,9 +98,14 @@ public static class HandlerCases
         new("assign a custom role", "UsersController.AssignUserRoleAsync",
             Send("POST", "v1/users/roles", _ => new { Email = A.SpareMemberEmail(3), Name = "Alpha Spare 3", Role = RoleTemplates.CaseworkerKey, TemplateIds = Array.Empty<Guid>() }), Codes((Principal.UserManager, 200), (Principal.ServiceAdmin, 400), (Principal.Admin, 200), (Principal.SuperAdmin, 200))),
         new("make a user an Admin", "UsersController.AssignUserRoleAsync",
-            Send("POST", "v1/users/roles", _ => new { Email = A.SpareMemberEmail(2), Name = "Alpha Spare 2", Role = RoleNames.Admin, TemplateIds = Array.Empty<Guid>() }), Codes((Principal.UserManager, 200), (Principal.ServiceAdmin, 400), (Principal.Admin, 200), (Principal.SuperAdmin, 200))),
-        new("remove an Admin from the tenant", "UsersController.RemoveUserFromTenantAsync",
-            Send("DELETE", $"v1/users/{TwoTenantSeeder.BothTenantsUserId}/tenant"), Codes((Principal.UserManager, 204), (Principal.ServiceAdmin, 204), (Principal.Admin, 204), (Principal.SuperAdmin, 204))),
+            Send("POST", "v1/users/roles", _ => new { Email = A.SpareMemberEmail(2), Name = "Alpha Spare 2", Role = RoleNames.Admin, TemplateIds = Array.Empty<Guid>() }), Codes((Principal.UserManager, 403), (Principal.ServiceAdmin, 403), (Principal.Admin, 403), (Principal.SuperAdmin, 200))),
+        new("remove an Admin from the tenant", "UsersController.RemoveUserFromTenantAsync", async (api, _) =>
+        {
+            using var superAdmin = api.For(Principal.SuperAdmin);
+            using var __ = await superAdmin.PostAsJsonAsync("v1/users/roles",
+                new { Email = TwoTenantSeeder.BothTenantsEmail, Name = "Both Tenants", Role = RoleNames.Admin, TemplateIds = Array.Empty<Guid>() });
+            return new HttpRequestMessage(HttpMethod.Delete, $"v1/users/{TwoTenantSeeder.BothTenantsUserId}/tenant");
+        }, Codes((Principal.UserManager, 204), (Principal.ServiceAdmin, 204), (Principal.Admin, 204), (Principal.SuperAdmin, 204))),
         new("read the access audit", "UsersController.GetAccessAuditLogAsync", Send("GET", "v1/users/access-audit"), Codes((Principal.UserManager, 200), (Principal.ServiceAdmin, 200), (Principal.Admin, 200), (Principal.SuperAdmin, 200))),
         new("read a sign-in lock (test authentication off)", "UsersController.GetTestAuthSignInLockAsync", Send("GET", $"v1/users/{A.CaseworkerId}/test-auth-sign-in-lock"), Codes((Principal.UserManager, 403), (Principal.ServiceAdmin, 403), (Principal.Admin, 403), (Principal.SuperAdmin, 403))),
         new("set a sign-in lock (test authentication off)", "UsersController.SetTestAuthSignInLockAsync",

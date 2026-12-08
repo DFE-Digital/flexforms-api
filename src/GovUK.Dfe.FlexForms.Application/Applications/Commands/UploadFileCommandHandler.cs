@@ -42,7 +42,8 @@ public class UploadFileCommandHandler(
     IHttpContextAccessor httpContextAccessor,
     IPermissionCheckerService permissionCheckerService,
     IFileValidationModeResolver fileValidationModeResolver,
-    ITenantPermissionFilter tenantPermissionFilter)
+    ITenantPermissionFilter tenantPermissionFilter,
+    IApplicationRepository? applicationLifecycleRepository = null)
     : IRequestHandler<UploadFileCommand, Result<UploadDto>>
 {
     public async Task<Result<UploadDto>> Handle(UploadFileCommand request, CancellationToken cancellationToken)
@@ -83,12 +84,6 @@ public class UploadFileCommandHandler(
             if (application == null)
                 return Result<UploadDto>.NotFound("Application not found");
 
-            // Fetch latest response body for orphan check (optimized query to avoid loading full response history)
-            var latestResponseBody = await new GetApplicationUploadContextByIdQueryObject(request.ApplicationId)
-                .Apply(applicationRepository.Query().AsNoTracking())
-                .Select(a => a.LatestResponseBody)
-                .FirstOrDefaultAsync(cancellationToken);
-
             // Permission check: user must have write permission for this application (File resource)
             if (!permissionCheckerService.HasPermission(ResourceType.ApplicationFiles, request.ApplicationId.Value.ToString(), AccessType.Write))
                 return Result<UploadDto>.Forbid("User does not have permission to upload files for this application");
@@ -98,84 +93,121 @@ public class UploadFileCommandHandler(
                 return Result<UploadDto>.NotFound("Application not found");
             }
 
+            var isAdmin = permissionCheckerService.IsAdmin();
+            if (!isAdmin && (application.Status == ApplicationStatus.Deleted || application.DeletedOn is not null))
+            {
+                return Result<UploadDto>.NotFound("Application not found");
+            }
+
+            if (application.Status == ApplicationStatus.Submitted && !isAdmin)
+            {
+                return Result<UploadDto>.Conflict("Cannot upload files to a submitted application");
+            }
+
             // Generate hashed file name
             var hashedFileName = FileNameHasher.HashFileName(request.OriginalFileName);
             var storagePath = $"{application.ApplicationReference}/{hashedFileName}";
 
-            var existingFile = new GetFileByFileNameApplicationIdQueryObject(hashedFileName, request.ApplicationId)
-                .Apply(uploadRepository.Query())
-                .FirstOrDefault();
-            
-            if (existingFile != null)
+            async Task<Result<UploadDto>> PersistUploadAsync(CancellationToken ct)
             {
-                // Same-name collision: replace only when the existing file is orphaned (not in the
-                // latest response) and the caller may remove it — ApplicationFiles Delete, or they
-                // uploaded the orphan themselves (re-upload after a failed pending upload).
-                var isOrphaned = string.IsNullOrEmpty(latestResponseBody) ||
-                                 !latestResponseBody.Contains(
-                                     existingFile.Id!.Value.ToString(),
-                                     StringComparison.OrdinalIgnoreCase);
+                var existingFile = new GetFileByFileNameApplicationIdQueryObject(hashedFileName, request.ApplicationId)
+                    .Apply(uploadRepository.Query())
+                    .FirstOrDefault();
 
-                var canDeleteOrphan = permissionCheckerService.HasPermission(
-                    ResourceType.ApplicationFiles,
-                    request.ApplicationId.Value.ToString(),
-                    AccessType.Delete);
-                var isOwnOrphan = existingFile.UploadedBy == dbUser.Id;
-                var canReplaceOrphan = isOrphaned && (canDeleteOrphan || isOwnOrphan);
-
-                if (!canReplaceOrphan)
+                if (existingFile != null)
                 {
-                    return Result<UploadDto>.Conflict(
-                        "The selected file has already been uploaded. Upload a file with a different name.");
+                    // Same-name collision: re-read the latest response body inside the lifecycle lock so a
+                    // concurrent response append referencing this file cannot be missed, and replace only when
+                    // the existing file is orphaned and the caller may remove it — ApplicationFiles Delete, or
+                    // they uploaded the orphan themselves (re-upload after a failed pending upload).
+                    var latestResponseBody = await new GetApplicationUploadContextByIdQueryObject(request.ApplicationId)
+                        .Apply(applicationRepository.Query().AsNoTracking())
+                        .Select(a => a.LatestResponseBody)
+                        .FirstOrDefaultAsync(ct);
+
+                    var isOrphaned = string.IsNullOrEmpty(latestResponseBody) ||
+                                     !latestResponseBody.Contains(
+                                         existingFile.Id!.Value.ToString(),
+                                         StringComparison.OrdinalIgnoreCase);
+
+                    var canDeleteOrphan = permissionCheckerService.HasPermission(
+                        ResourceType.ApplicationFiles,
+                        request.ApplicationId.Value.ToString(),
+                        AccessType.Delete);
+                    var isOwnOrphan = existingFile.UploadedBy == dbUser.Id;
+                    var canReplaceOrphan = isOrphaned && (canDeleteOrphan || isOwnOrphan);
+
+                    if (!canReplaceOrphan)
+                    {
+                        return Result<UploadDto>.Conflict(
+                            "The selected file has already been uploaded. Upload a file with a different name.");
+                    }
+
+                    var orphanedStoragePath = $"{application.ApplicationReference}/{existingFile.FileName}";
+                    try
+                    {
+                        await fileStorageService.DeleteAsync(orphanedStoragePath, ct);
+                    }
+                    catch
+                    {
+                        // Storage deletion failure is acceptable - file may not exist on disk
+                    }
+
+                    fileFactory.DeleteFile(existingFile);
+                    await uploadRepository.RemoveAsync(existingFile, ct);
                 }
 
-                var orphanedStoragePath = $"{application.ApplicationReference}/{existingFile.FileName}";
-                try
-                {
-                    await fileStorageService.DeleteAsync(orphanedStoragePath, cancellationToken);
-                }
-                catch
-                {
-                    // Storage deletion failure is acceptable - file may not exist on disk
-                }
+                // Upload file to the storage under the application lifecycle lock so a concurrent
+                // submit, delete, or same-name upload/delete cannot race on the shared storage path.
+                await fileStorageService.UploadAsync(storagePath, request.FileContent, request.OriginalFileName, ct);
 
-                fileFactory.DeleteFile(existingFile);
-                await uploadRepository.RemoveAsync(existingFile, cancellationToken);
-                // Don't commit yet - will commit together with the new file upload
+                var fileSize = request.FileContent.Length;
+                var fileHash = CacheKeyHelper.ComputeSha256(request.FileContent);
+
+                // Create File entity using factory
+                var upload = fileFactory.CreateUpload(
+                    new FileId(Guid.NewGuid()),
+                    application,
+                    request.Name,
+                    request.Description,
+                    request.OriginalFileName,
+                    hashedFileName,
+                    application.ApplicationReference,
+                    DateTime.UtcNow,
+                    dbUser.Id!,
+                    fileSize,
+                    fileHash: fileHash
+                );
+
+                var mode = fileValidationModeResolver.Resolve(application.TemplateVersion?.TemplateId.Value);
+                if (mode != FileValidationMode.Off
+                    && fileValidationModeResolver.IsExtensionSubjectToValidation(request.OriginalFileName))
+                    upload.RequireExternalValidation();
+
+                await uploadRepository.AddAsync(upload, ct);
+                await unitOfWork.CommitAsync(ct);
+
+                return Result<UploadDto>.Success(UploadDtoMapper.FromFile(upload));
             }
 
-            // Upload file to the storage
-            await fileStorageService.UploadAsync(storagePath, request.FileContent, request.OriginalFileName, cancellationToken);
+            var lifecycleRepo = applicationLifecycleRepository ?? applicationRepository as IApplicationRepository;
+            if (lifecycleRepo is not null)
+            {
+                var mutation = await lifecycleRepo.ExecuteWhileMutableAsync(
+                    request.ApplicationId,
+                    allowSubmittedOrDeleted: isAdmin,
+                    PersistUploadAsync,
+                    cancellationToken);
 
-            var fileSize = request.FileContent.Length;
+                return mutation.Outcome switch
+                {
+                    ApplicationLifecycleOutcome.Succeeded => mutation.Value!,
+                    ApplicationLifecycleOutcome.SubmittedNotAllowed => Result<UploadDto>.Conflict("Cannot upload files to a submitted application"),
+                    _ => Result<UploadDto>.NotFound("Application not found")
+                };
+            }
 
-            var fileHash = CacheKeyHelper.ComputeSha256(request.FileContent);
-
-            // Create File entity using factory
-            var upload = fileFactory.CreateUpload(
-                new FileId(Guid.NewGuid()),
-                application,
-                request.Name,
-                request.Description,
-                request.OriginalFileName,
-                hashedFileName,
-                application.ApplicationReference,
-                DateTime.UtcNow,
-                dbUser.Id!,
-                fileSize,
-                fileHash: fileHash
-            );
-
-            var mode = fileValidationModeResolver.Resolve(application.TemplateVersion?.TemplateId.Value);
-            if (mode != FileValidationMode.Off
-                && fileValidationModeResolver.IsExtensionSubjectToValidation(request.OriginalFileName))
-                upload.RequireExternalValidation();
-
-            await uploadRepository.AddAsync(upload, cancellationToken);
-
-            await unitOfWork.CommitAsync(cancellationToken);
-
-            return Result<UploadDto>.Success(UploadDtoMapper.FromFile(upload));
+            return await PersistUploadAsync(cancellationToken);
         }
         catch (Exception e)
         {

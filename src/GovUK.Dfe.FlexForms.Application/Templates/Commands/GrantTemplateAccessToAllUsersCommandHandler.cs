@@ -104,10 +104,10 @@ public sealed class GrantTemplateAccessToAllUsersCommandHandler(
 
         foreach (var user in users)
         {
-            // Only Template:Write (or Any) counts as full access. Invite adds Template:Read
+            // Only Template:Write (or tenant-scoped Any) counts as full access. Invite adds Template:Read
             // so an existing member who can already start apps on other forms here must
             // still receive Write when an admin grants this template to everyone.
-            if (UserTemplateAccess.HasWrite(user, templateId))
+            if (UserTemplateAccess.HasWrite(user, templateId, currentTenant.Id))
             {
                 alreadyHad++;
                 continue;
@@ -116,7 +116,7 @@ public sealed class GrantTemplateAccessToAllUsersCommandHandler(
             // Invite-only on this tenant: template Read + application grants, and no
             // Template:Write on any form in this tenant. Write on other tenants is ignored
             // so an invite here cannot look like full membership of this tenant.
-            if (UserTemplateAccess.IsApplicationInviteOnly(user, tenantTemplateIds))
+            if (UserTemplateAccess.IsApplicationInviteOnly(user, tenantTemplateIds, currentTenant.Id))
                 continue;
 
             userFactory.EnsureUserHasTemplatePermission(user, templateId, grantedById, now);

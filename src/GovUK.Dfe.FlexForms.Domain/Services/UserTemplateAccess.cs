@@ -40,9 +40,9 @@ public static class UserTemplateAccess
 
     /// <summary>
     /// True when the user can start applications on this template
-    /// (<see cref="AccessType.Write"/> on the template or tenant-wide Any).
+    /// (<see cref="AccessType.Write"/> on the template or tenant-scoped Any for <paramref name="tenantId"/>).
     /// </summary>
-    public static bool HasWrite(User user, TemplateId templateId)
+    public static bool HasWrite(User user, TemplateId templateId, Guid? tenantId = null)
     {
         ArgumentNullException.ThrowIfNull(user);
         ArgumentNullException.ThrowIfNull(templateId);
@@ -51,7 +51,7 @@ public static class UserTemplateAccess
         return user.Permissions.Any(p =>
             p.ResourceType == ResourceType.Template
             && p.AccessType == AccessType.Write
-            && (IsAnyKey(p.ResourceKey)
+            && (MatchesAnyKeyForTenant(p.ResourceKey, tenantId)
                 || string.Equals(p.ResourceKey, key, StringComparison.OrdinalIgnoreCase)));
     }
 
@@ -60,7 +60,7 @@ public static class UserTemplateAccess
     /// Template:Write on other tenants is ignored so an invite here cannot be treated as
     /// full membership of this tenant.
     /// </summary>
-    public static bool HasWriteOnTenant(User user, IReadOnlySet<Guid> tenantTemplateIds)
+    public static bool HasWriteOnTenant(User user, IReadOnlySet<Guid> tenantTemplateIds, Guid? tenantId = null)
     {
         ArgumentNullException.ThrowIfNull(user);
         ArgumentNullException.ThrowIfNull(tenantTemplateIds);
@@ -68,7 +68,7 @@ public static class UserTemplateAccess
         return user.Permissions.Any(p =>
             p.ResourceType == ResourceType.Template
             && p.AccessType == AccessType.Write
-            && IsTenantTemplateKey(p.ResourceKey, tenantTemplateIds));
+            && IsTenantTemplateKey(p.ResourceKey, tenantTemplateIds, tenantId));
     }
 
     /// <summary>
@@ -77,18 +77,18 @@ public static class UserTemplateAccess
     /// on this tenant). Existing members who already have Write on any form in this tenant
     /// are not invite-only — inviting them must not take away that access.
     /// </summary>
-    public static bool IsApplicationInviteOnly(User user, IReadOnlySet<Guid> tenantTemplateIds)
+    public static bool IsApplicationInviteOnly(User user, IReadOnlySet<Guid> tenantTemplateIds, Guid? tenantId = null)
     {
         ArgumentNullException.ThrowIfNull(user);
         ArgumentNullException.ThrowIfNull(tenantTemplateIds);
 
-        if (HasWriteOnTenant(user, tenantTemplateIds))
+        if (HasWriteOnTenant(user, tenantTemplateIds, tenantId))
             return false;
 
         var hasReadOnTenant = user.Permissions.Any(p =>
             p.ResourceType == ResourceType.Template
             && p.AccessType == AccessType.Read
-            && IsTenantTemplateKey(p.ResourceKey, tenantTemplateIds));
+            && IsTenantTemplateKey(p.ResourceKey, tenantTemplateIds, tenantId));
 
         if (!hasReadOnTenant)
             return false;
@@ -98,16 +98,18 @@ public static class UserTemplateAccess
             && p.ApplicationId is not null);
     }
 
-    private static bool IsTenantTemplateKey(string resourceKey, IReadOnlySet<Guid> tenantTemplateIds)
+    private static bool IsTenantTemplateKey(string resourceKey, IReadOnlySet<Guid> tenantTemplateIds, Guid? tenantId)
     {
-        if (IsAnyKey(resourceKey))
-            return tenantTemplateIds.Count > 0;
+        if (TenantScopedIdentityKey.IsAnyKey(resourceKey))
+            return tenantTemplateIds.Count > 0 && MatchesAnyKeyForTenant(resourceKey, tenantId);
 
         return Guid.TryParse(resourceKey, out var id) && tenantTemplateIds.Contains(id);
     }
 
-    private static bool IsAnyKey(string resourceKey) =>
-        string.Equals(resourceKey, PermissionConstants.AnyResourceKey, StringComparison.OrdinalIgnoreCase);
+    private static bool MatchesAnyKeyForTenant(string resourceKey, Guid? tenantId) =>
+        tenantId.HasValue
+            ? TenantScopedIdentityKey.AnyBelongsToTenant(resourceKey, tenantId.Value)
+            : string.Equals(resourceKey, PermissionConstants.AnyResourceKey, StringComparison.OrdinalIgnoreCase);
 
     private static TemplateId? TryParseTemplateId(Permission permission)
     {

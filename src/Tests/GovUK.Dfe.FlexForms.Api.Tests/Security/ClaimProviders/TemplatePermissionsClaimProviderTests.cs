@@ -2,6 +2,7 @@ using System.Security.Claims;
 using AutoFixture.Xunit2;
 using GovUK.Dfe.CoreLibs.Contracts.ExternalApplications.Enums;
 using GovUK.Dfe.FlexForms.Api.Security;
+using GovUK.Dfe.FlexForms.Application.Services;
 using GovUK.Dfe.FlexForms.Domain.Entities;
 using GovUK.Dfe.FlexForms.Domain.Interfaces.Repositories;
 using GovUK.Dfe.FlexForms.Domain.ValueObjects;
@@ -18,8 +19,19 @@ public class TemplatePermissionsClaimProviderTests
 {
     private static TemplatePermissionsClaimProvider CreateProvider(
         ILogger<TemplatePermissionsClaimProvider> logger,
-        IEaRepository<User> userRepo) =>
-        new(logger, userRepo, Substitute.For<IHttpContextAccessor>());
+        IEaRepository<User> userRepo,
+        ITenantPermissionFilter? tenantPermissionFilter = null)
+    {
+        if (tenantPermissionFilter is null)
+        {
+            tenantPermissionFilter = Substitute.For<ITenantPermissionFilter>();
+            tenantPermissionFilter
+                .FilterToCurrentTenantAsync(Arg.Any<IEnumerable<Permission>>(), Arg.Any<CancellationToken>())
+                .Returns(ci => ci.ArgAt<IEnumerable<Permission>>(0).ToList());
+        }
+
+        return new(logger, userRepo, Substitute.For<IHttpContextAccessor>(), tenantPermissionFilter);
+    }
 
     [Fact]
     public async Task GetClaimsAsync_ShouldReturnClaims_WhenAzpPresentWithoutAppid()

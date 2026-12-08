@@ -8,6 +8,7 @@ using GovUK.Dfe.CoreLibs.Testing.Mocks.WebApplicationFactory;
 using GovUK.Dfe.FlexForms.Api.Client.Contracts;
 using GovUK.Dfe.FlexForms.Domain.Common;
 using GovUK.Dfe.FlexForms.Domain.Entities;
+using GovUK.Dfe.FlexForms.Domain.Services;
 using GovUK.Dfe.FlexForms.Domain.ValueObjects;
 using GovUK.Dfe.FlexForms.Infrastructure.Database;
 using GovUK.Dfe.FlexForms.Tests.Common.Customizations;
@@ -271,7 +272,7 @@ public class UsersControllerPermissionsTests
         CustomWebApplicationDbContextFactory<Program> factory, IUsersClient usersClient, HttpClient httpClient)
     {
         await AddGrantAsync(factory, BobId, ResourceType.Template, SeededTemplate, AccessType.Write);
-        await AddGrantAsync(factory, BobId, ResourceType.Template, PermissionConstants.AnyResourceKey, AccessType.Write);
+        await AddGrantAsync(factory, BobId, ResourceType.Template, TenantScopedIdentityKey.CombineAny(TenantId), AccessType.Write);
         CallAs(factory, httpClient, Admin());
 
         await usersClient.RemoveUserFromTenantAsync(BobId);

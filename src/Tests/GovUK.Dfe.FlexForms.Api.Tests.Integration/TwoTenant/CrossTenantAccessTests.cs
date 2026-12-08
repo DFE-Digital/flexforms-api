@@ -189,7 +189,8 @@ public sealed class CrossTenantAccessTests(TwoTenantApi api) : IClassFixture<Two
     {
         var token = await api.SignInAsync(A, caller == "admin" ? A.AdminEmail : A.UserManagerEmail);
 
-        using var _ = await api.Client(A, token).DeleteAsync($"v1/users/{B.CaseworkerId}/tenant");
+        using var response = await api.Client(A, token).DeleteAsync($"v1/users/{B.CaseworkerId}/tenant");
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
 
         using var scope = api.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<ExternalApplicationsContext>();

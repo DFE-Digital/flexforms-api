@@ -89,6 +89,13 @@ public sealed class GetContributorsForApplicationQueryHandler(
                 return Result<IReadOnlyCollection<UserDto>>.NotFound("Application not found");
             }
 
+            if ((application.Status == GovUK.Dfe.CoreLibs.Contracts.ExternalApplications.Enums.ApplicationStatus.Deleted
+                 || application.DeletedOn is not null)
+                && !isAdmin)
+            {
+                return Result<IReadOnlyCollection<UserDto>>.NotFound("Application not found");
+            }
+
             // Get all contributors
             List<User> contributors;
             using (RequestTimings.Measure("contributors: load contributors"))

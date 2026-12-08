@@ -59,10 +59,11 @@ public sealed class GetApplicationsByTemplateQueryHandler(
             if (string.IsNullOrEmpty(principalId))
                 return Result<PagedResult<ApplicationDto>>.Forbid("No user identifier");
 
+            var isAdmin = permissionCheckerService.IsAdmin();
             var templateId = new TemplateId(request.TemplateId);
             var searchKey = request.Search?.ToCacheKeySuffix() ?? "";
             var baseCacheKey =
-                $"Applications_ByTemplate_{request.TemplateId}_{searchKey}_p{request.PageNumber}_ps{request.PageSize}_{CacheKeyHelper.GenerateHashedCacheKey(principalId)}_claimList";
+                $"Applications_ByTemplate_{request.TemplateId}_{searchKey}_p{request.PageNumber}_ps{request.PageSize}_adm{(isAdmin ? 1 : 0)}_{CacheKeyHelper.GenerateHashedCacheKey(principalId)}_claimList";
             var cacheKey = TenantCacheKeyHelper.CreateTenantScopedKey(tenantContextAccessor, baseCacheKey);
             var methodName = nameof(GetApplicationsByTemplateQueryHandler);
 
@@ -81,26 +82,31 @@ public sealed class GetApplicationsByTemplateQueryHandler(
                         return Result<PagedResult<ApplicationDto>>.Forbid(
                             "Template does not belong to the current tenant");
 
-                    // Custom-role grants live on RolePermissions and are issued as JWT claims
-                    // (Application:Any:Read). User.Permissions only has per-user overrides, so
-                    // honour the claim as well as the DB resolver used for Admin / user-level Any.
-                    var canListAll = permissionCheckerService.CanReadAllApplications()
-                        || ApplicationAccessResolver.CanListAllApplicationsForTemplate(
-                            userWithAuthorization,
-                            templateId);
-
-                    if (!canListAll)
+                    // Evaluate strictly against tenant-scoped JWT claims (current tenant Admin,
+                    // platform SuperAdmin, or current tenant Application:Any:Read). Do not inspect
+                    // global Users.RoleId or unscoped user.Permissions — those leak cross-tenant.
+                    if (!permissionCheckerService.CanReadAllApplications())
                         return Result<PagedResult<ApplicationDto>>.Forbid(
                             "User does not have permission to list all applications for this template");
+
+                    if (!isAdmin && request.Search?.Status == ApplicationStatus.Deleted)
+                    {
+                        return Result<PagedResult<ApplicationDto>>.Success(
+                            ApplicationListingQueryBuilder.EmptyPagedResult(request.PageNumber, request.PageSize));
+                    }
 
                     var query = ApplicationListingQueryBuilder.BuildTemplateQuery(
                         appRepo,
                         templateId,
                         request.Search?.Status);
+
+                    if (!isAdmin)
+                        query = ApplicationListingQueryBuilder.ExcludeDeleted(query);
+
                     query = ApplicationListingQueryBuilder.ApplySearchFilters(
                         query,
                         request.Search,
-                        excludeStatus: (request.Search?.Status is not null) || (request.Search?.Status == ApplicationStatus.Deleted && !permissionCheckerService.IsAdmin()));
+                        excludeStatus: request.Search?.Status is not null);
 
                     var pagedResult = await ApplicationListingQueryBuilder.MapPagedResultAsync(
                         query,

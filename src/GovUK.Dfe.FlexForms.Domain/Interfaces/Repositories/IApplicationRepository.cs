@@ -30,16 +30,55 @@ public interface IApplicationRepository : IEaRepository<Application>
     /// Atomically increments <see cref="Application.SourceRevision"/> and stamps the response with it.
     /// <paramref name="beforeCommit"/> runs inside the same transaction, before anything is saved,
     /// so work it enlists (e.g. outbox messages) commits or rolls back with the response.
-    /// Returns null if the application does not exist.
+    /// Enforces deleted and submitted immutability atomically in the SQL update predicate when
+    /// <paramref name="allowSubmittedOrDeleted"/> is <see langword="false"/> so a concurrent
+    /// submission or deletion cannot be overwritten by a non-admin save.
     /// </summary>
-    Task<(string ApplicationReference, ApplicationResponse Response)?> AppendResponseVersionAsync(
+    Task<AppendResponseResult> AppendResponseVersionAsync(
         ApplicationId applicationId,
         ApplicationResponse response,
         DateTime lastModifiedOn,
         UserId lastModifiedBy,
         CancellationToken cancellationToken,
-        Func<ResponseVersionAppended, CancellationToken, Task>? beforeCommit = null);
+        Func<ResponseVersionAppended, CancellationToken, Task>? beforeCommit = null,
+        bool allowSubmittedOrDeleted = false);
+
+    /// <summary>
+    /// Executes <paramref name="mutation"/> inside a database transaction after atomically validating
+    /// and write-locking the <see cref="Application"/> row against concurrent submission or deletion
+    /// (when <paramref name="allowSubmittedOrDeleted"/> is <see langword="false"/>).
+    /// </summary>
+    Task<ApplicationLifecycleMutationResult<T>> ExecuteWhileMutableAsync<T>(
+        ApplicationId applicationId,
+        bool allowSubmittedOrDeleted,
+        Func<CancellationToken, Task<T>> mutation,
+        CancellationToken cancellationToken);
 }
+
+public enum AppendResponseOutcome
+{
+    Appended,
+    NotFound,
+    Deleted,
+    SubmittedNotAllowed
+}
+
+public sealed record AppendResponseResult(
+    AppendResponseOutcome Outcome,
+    string? ApplicationReference = null,
+    ApplicationResponse? Response = null);
+
+public enum ApplicationLifecycleOutcome
+{
+    Succeeded,
+    NotFound,
+    Deleted,
+    SubmittedNotAllowed
+}
+
+public sealed record ApplicationLifecycleMutationResult<T>(
+    ApplicationLifecycleOutcome Outcome,
+    T? Value = default);
 
 /// <summary>A response version appended by <see cref="IApplicationRepository.AppendResponseVersionAsync"/>, before commit.</summary>
 public sealed record ResponseVersionAppended(

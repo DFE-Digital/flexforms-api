@@ -128,16 +128,22 @@ public sealed class TenantPermissionFilter(
         switch (permission.ResourceType)
         {
             case ResourceType.Template:
-                if (IsAnyKey(permission.ResourceKey))
-                    return tenantTemplateIds.Count > 0;
+                if (TenantScopedIdentityKey.IsAnyKey(permission.ResourceKey))
+                {
+                    return TenantScopedIdentityKey.AnyBelongsToTenant(permission.ResourceKey, currentTenantId)
+                           && tenantTemplateIds.Count > 0;
+                }
 
                 return Guid.TryParse(permission.ResourceKey, out var templateGuid)
                        && tenantTemplateIds.Contains(templateGuid);
 
             case ResourceType.Application:
             case ResourceType.ApplicationFiles:
-                if (IsAnyKey(permission.ResourceKey))
-                    return tenantTemplateIds.Count > 0;
+                if (TenantScopedIdentityKey.IsAnyKey(permission.ResourceKey))
+                {
+                    return TenantScopedIdentityKey.AnyBelongsToTenant(permission.ResourceKey, currentTenantId)
+                           && tenantTemplateIds.Count > 0;
+                }
 
                 if (!TryResolveApplicationId(permission, out var applicationGuid))
                     return false;
@@ -146,6 +152,13 @@ public sealed class TenantPermissionFilter(
                        && tenantTemplateIds.Contains(ownership.TemplateId)
                        && (ownership.OwnerTenantId is null || ownership.OwnerTenantId == currentTenantId);
 
+            case ResourceType.FileValidation:
+                if (TenantScopedIdentityKey.IsAnyKey(permission.ResourceKey))
+                    return TenantScopedIdentityKey.AnyBelongsToTenant(permission.ResourceKey, currentTenantId);
+
+                return Guid.TryParse(permission.ResourceKey, out var fvTemplateGuid)
+                       && tenantTemplateIds.Contains(fvTemplateGuid);
+
             case ResourceType.Notifications:
                 return TenantScopedIdentityKey.NotificationsBelongToTenant(
                     permission.ResourceKey,
@@ -153,6 +166,9 @@ public sealed class TenantPermissionFilter(
 
             case ResourceType.User:
             default:
+                if (TenantScopedIdentityKey.IsAnyKey(permission.ResourceKey))
+                    return TenantScopedIdentityKey.AnyBelongsToTenant(permission.ResourceKey, currentTenantId);
+
                 return true;
         }
     }
@@ -199,9 +215,6 @@ public sealed class TenantPermissionFilter(
 
         return Guid.TryParse(permission.ResourceKey, out applicationId) && applicationId != Guid.Empty;
     }
-
-    private static bool IsAnyKey(string resourceKey) =>
-        string.Equals(resourceKey, PermissionConstants.AnyResourceKey, StringComparison.OrdinalIgnoreCase);
 
     internal readonly record struct ApplicationOwnership(Guid TemplateId, Guid? OwnerTenantId);
 }

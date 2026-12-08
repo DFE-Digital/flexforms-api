@@ -43,7 +43,8 @@ public sealed class AddContributorCommandHandler(
     ITenantPermissionFilter tenantPermissionFilter,
     ITenantRoleService tenantRoleService,
     IRolePermissionService rolePermissionService,
-    IUnitOfWork unitOfWork) : IRequestHandler<AddContributorCommand, Result<UserDto>>
+    IUnitOfWork unitOfWork,
+    IApplicationRepository? applicationLifecycleRepository = null) : IRequestHandler<AddContributorCommand, Result<UserDto>>
 {
     public async Task<Result<UserDto>> Handle(
         AddContributorCommand request,
@@ -105,6 +106,16 @@ public sealed class AddContributorCommandHandler(
                 return Result<UserDto>.NotFound("Application not found");
             }
 
+            if (!isAdmin && (application.Status == ApplicationStatus.Deleted || application.DeletedOn is not null))
+            {
+                return Result<UserDto>.NotFound("Application not found");
+            }
+
+            if (application.Status == ApplicationStatus.Submitted && !isAdmin)
+            {
+                return Result<UserDto>.Conflict("Cannot add contributors to a submitted application");
+            }
+
             var invite = await ResolveInviteAccessAsync(application, currentTenant.Id, cancellationToken);
             if (!invite.IsSuccess)
                 return Result<UserDto>.Validation(invite.Error!);
@@ -133,6 +144,7 @@ public sealed class AddContributorCommandHandler(
                     invite.Value!,
                     applicationAccess,
                     fileAccess,
+                    isAdmin,
                     cancellationToken);
             }
 
@@ -155,16 +167,50 @@ public sealed class AddContributorCommandHandler(
                 applicationAccess: applicationAccess,
                 fileAccess: fileAccess);
 
-            await userRepo.AddAsync(contributor, cancellationToken);
+            var lifecycleRepo = applicationLifecycleRepository ?? applicationRepo as IApplicationRepository;
+            if (lifecycleRepo is not null)
+            {
+                var mutation = await lifecycleRepo.ExecuteWhileMutableAsync(
+                    applicationId,
+                    allowSubmittedOrDeleted: isAdmin,
+                    async ct =>
+                    {
+                        await userRepo.AddAsync(contributor, ct);
 
-            // Required for token exchange on this tenant (same gate as self-registration).
-            await EnsureMembershipForCurrentTenantAsync(
-                currentTenant.Id,
-                contributor.Id!,
-                invite.Value!.MembershipRoleName,
-                cancellationToken);
+                        // Required for token exchange on this tenant (same gate as self-registration).
+                        await EnsureMembershipForCurrentTenantAsync(
+                            currentTenant.Id,
+                            contributor.Id!,
+                            invite.Value!.MembershipRoleName,
+                            ct);
 
-            await unitOfWork.CommitAsync(cancellationToken);
+                        await unitOfWork.CommitAsync(ct);
+                        return true;
+                    },
+                    cancellationToken);
+
+                switch (mutation.Outcome)
+                {
+                    case ApplicationLifecycleOutcome.SubmittedNotAllowed:
+                        return Result<UserDto>.Conflict("Cannot add contributors to a submitted application");
+                    case ApplicationLifecycleOutcome.Deleted:
+                    case ApplicationLifecycleOutcome.NotFound:
+                        return Result<UserDto>.NotFound("Application not found");
+                }
+            }
+            else
+            {
+                await userRepo.AddAsync(contributor, cancellationToken);
+
+                // Required for token exchange on this tenant (same gate as self-registration).
+                await EnsureMembershipForCurrentTenantAsync(
+                    currentTenant.Id,
+                    contributor.Id!,
+                    invite.Value!.MembershipRoleName,
+                    cancellationToken);
+
+                await unitOfWork.CommitAsync(cancellationToken);
+            }
 
             await userCacheInvalidator.InvalidateForUserAsync(
                 contributor.Email,
@@ -199,81 +245,112 @@ public sealed class AddContributorCommandHandler(
         ContributorInviteDecision invite,
         AccessType[] applicationAccess,
         AccessType[] fileAccess,
+        bool isAdmin,
         CancellationToken cancellationToken)
     {
-        // Ensure self-service endpoints (e.g. GetMyPermissions) work for invited contributors
-        userFactory.AddPermissionToUser(
-            existingContributor,
-            existingContributor.Email,
-            ResourceType.User,
-            new[] { AccessType.Read },
-            dbUser.Id!,
-            null,
-            DateTime.UtcNow);
-
-        // Re-invite replaces prior Application / ApplicationFiles grants on this application
-        // so fewer boxes ticked actually reduces access (AddPermission alone is additive).
-        userFactory.RemoveApplicationAndFilePermissions(existingContributor, applicationId);
-
-        userFactory.AddPermissionToUser(
-            existingContributor,
-            applicationId.Value.ToString(),
-            ResourceType.Application,
-            applicationAccess,
-            dbUser.Id!,
-            applicationId,
-            DateTime.UtcNow);
-
-        if (fileAccess.Length > 0)
+        async Task CommitExistingAsync(CancellationToken ct)
         {
+            // Ensure self-service endpoints (e.g. GetMyPermissions) work for invited contributors
+            userFactory.AddPermissionToUser(
+                existingContributor,
+                existingContributor.Email,
+                ResourceType.User,
+                new[] { AccessType.Read },
+                dbUser.Id!,
+                null,
+                DateTime.UtcNow);
+
+            // Re-invite replaces prior Application / ApplicationFiles grants on this application
+            // so fewer boxes ticked actually reduces access (AddPermission alone is additive).
+            userFactory.RemoveApplicationAndFilePermissions(existingContributor, applicationId);
+
             userFactory.AddPermissionToUser(
                 existingContributor,
                 applicationId.Value.ToString(),
-                ResourceType.ApplicationFiles,
-                fileAccess,
+                ResourceType.Application,
+                applicationAccess,
                 dbUser.Id!,
                 applicationId,
                 DateTime.UtcNow);
+
+            if (fileAccess.Length > 0)
+            {
+                userFactory.AddPermissionToUser(
+                    existingContributor,
+                    applicationId.Value.ToString(),
+                    ResourceType.ApplicationFiles,
+                    fileAccess,
+                    dbUser.Id!,
+                    applicationId,
+                    DateTime.UtcNow);
+            }
+
+            // Notifications permissions
+            userFactory.AddPermissionToUser(
+                existingContributor,
+                TenantScopedIdentityKey.Combine(tenantId, existingContributor.Email),
+                ResourceType.Notifications,
+                new[] { AccessType.Read, AccessType.Write, AccessType.Delete },
+                dbUser.Id!,
+                applicationId,
+                DateTime.UtcNow);
+
+            // Schema read for this form only. Do not grant Template:Write — that would let a
+            // new invitee create other applications. AddPermission is additive: existing
+            // Template:Write on this form, other forms, or other tenants is left untouched.
+            userFactory.AddTemplatePermissionToUser(
+                existingContributor,
+                application.TemplateVersion!.TemplateId.Value.ToString(),
+                new[] { AccessType.Read },
+                dbUser.Id!,
+                DateTime.UtcNow);
+
+            // Raise event for existing contributor (for email side effects)
+            existingContributor.AddDomainEvent(new ContributorPermissionsGrantedEvent(
+                applicationId,
+                application.ApplicationReference,
+                application.TemplateVersion!.TemplateId,
+                existingContributor,
+                applicationAccess,
+                dbUser.Id!,
+                DateTime.UtcNow));
+
+            // Existing invitees also need TenantMembership or exchange returns "not a member".
+            await EnsureMembershipForCurrentTenantAsync(
+                tenantId,
+                existingContributor.Id!,
+                invite.MembershipRoleName,
+                ct);
+
+            await unitOfWork.CommitAsync(ct);
         }
 
-        // Notifications permissions
-        userFactory.AddPermissionToUser(
-            existingContributor,
-            TenantScopedIdentityKey.Combine(tenantId, existingContributor.Email),
-            ResourceType.Notifications,
-            new[] { AccessType.Read, AccessType.Write, AccessType.Delete },
-            dbUser.Id!,
-            applicationId,
-            DateTime.UtcNow);
+        var lifecycleRepo = applicationLifecycleRepository ?? applicationRepo as IApplicationRepository;
+        if (lifecycleRepo is not null)
+        {
+            var mutation = await lifecycleRepo.ExecuteWhileMutableAsync(
+                applicationId,
+                allowSubmittedOrDeleted: isAdmin,
+                async ct =>
+                {
+                    await CommitExistingAsync(ct);
+                    return true;
+                },
+                cancellationToken);
 
-        // Schema read for this form only. Do not grant Template:Write — that would let a
-        // new invitee create other applications. AddPermission is additive: existing
-        // Template:Write on this form, other forms, or other tenants is left untouched.
-        userFactory.AddTemplatePermissionToUser(
-            existingContributor,
-            application.TemplateVersion!.TemplateId.Value.ToString(),
-            new[] { AccessType.Read },
-            dbUser.Id!,
-            DateTime.UtcNow);
-
-        // Raise event for existing contributor (for email side effects)
-        existingContributor.AddDomainEvent(new ContributorPermissionsGrantedEvent(
-            applicationId,
-            application.ApplicationReference,
-            application.TemplateVersion!.TemplateId,
-            existingContributor,
-            applicationAccess,
-            dbUser.Id!,
-            DateTime.UtcNow));
-
-        // Existing invitees also need TenantMembership or exchange returns "not a member".
-        await EnsureMembershipForCurrentTenantAsync(
-            tenantId,
-            existingContributor.Id!,
-            invite.MembershipRoleName,
-            cancellationToken);
-
-        await unitOfWork.CommitAsync(cancellationToken);
+            switch (mutation.Outcome)
+            {
+                case ApplicationLifecycleOutcome.SubmittedNotAllowed:
+                    return Result<UserDto>.Conflict("Cannot add contributors to a submitted application");
+                case ApplicationLifecycleOutcome.Deleted:
+                case ApplicationLifecycleOutcome.NotFound:
+                    return Result<UserDto>.NotFound("Application not found");
+            }
+        }
+        else
+        {
+            await CommitExistingAsync(cancellationToken);
+        }
 
         await userCacheInvalidator.InvalidateForUserAsync(
             existingContributor.Email,
