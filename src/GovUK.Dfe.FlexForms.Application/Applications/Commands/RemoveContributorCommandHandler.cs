@@ -87,8 +87,23 @@ public sealed class RemoveContributorCommandHandler(
                 return Result<bool>.NotFound("Application not found");
             }
 
+            if (application.Status == ApplicationStatus.Deleted || application.DeletedOn is not null)
+            {
+                return isAdmin
+                    ? Result<bool>.Conflict("Cannot remove contributors from a deleted application")
+                    : Result<bool>.NotFound("Application not found");
+            }
+
+            if (application.Status == ApplicationStatus.Submitted && !isAdmin)
+            {
+                return Result<bool>.Conflict("Cannot remove contributors from a submitted application");
+            }
+
             // Get the contributor to remove
             var contributorId = new UserId(request.UserId);
+            if (contributorId == application.CreatedBy)
+                return Result<bool>.Validation("Cannot remove the application owner as a contributor");
+
             var contributor = await (new GetUserWithAllPermissionsByUserIdQueryObject(contributorId))
                 .Apply(userRepo.Query())
                 .FirstOrDefaultAsync(cancellationToken);
@@ -96,9 +111,14 @@ public sealed class RemoveContributorCommandHandler(
             if (contributor is null)
                 return Result<bool>.NotFound("Contributor not found");
 
-            // Check if contributor has permission for this application
+            // Remove both Application and ApplicationFiles permissions for this application so a
+            // removed contributor cannot retain file upload/download/delete access via the API.
+            var applicationKey = applicationId.Value.ToString();
             var permissions = contributor.Permissions
-                .Where(p => p.ApplicationId == applicationId && p.ResourceType == ResourceType.Application)
+                .Where(p =>
+                    p.ResourceType is ResourceType.Application or ResourceType.ApplicationFiles
+                    && (p.ApplicationId == applicationId
+                        || string.Equals(p.ResourceKey, applicationKey, StringComparison.OrdinalIgnoreCase)))
                 .ToList();
 
             if (!permissions.Any())

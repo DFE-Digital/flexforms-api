@@ -55,6 +55,12 @@ public sealed class GetApplicationFileValidationGateQueryHandler(
             return Result<FileValidationGateDto>.NotFound("Application not found");
         }
 
+        if ((application.Status == ApplicationStatus.Deleted || application.DeletedOn is not null)
+            && !permissionCheckerService.IsAdmin())
+        {
+            return Result<FileValidationGateDto>.NotFound("Application not found");
+        }
+
         var files = await new GetFilesByApplicationIdQueryObject(applicationId)
             .Apply(fileRepository.Query().AsNoTracking())
             .ToListAsync(cancellationToken);

@@ -36,7 +36,7 @@ Role presets (`Domain/Services/RoleTemplates.cs`) are copied into `RolePermissio
 | Caseworker | `Application:Any:Read`, `ApplicationFiles:Any:Read` |
 | TemplateManager | `Template:Any:Manage` |
 
-Template managers see every template (`GetAccessibleTemplatesQueryHandler` returns the full catalogue for `CanManageTemplates`) but only **work in** templates they have been given: a `Template:{id}:Read`/`Write` user grant from User Manager, or one they created (`CreateTemplateCommandHandler` grants the author Read + Write). This is intentional — the preset deliberately has no `Template:Any:Write`. Web greys out the rest (flexforms-web `.ai/features/admin-and-studio.md`).
+Template managers and user managers see every template (`GetAccessibleTemplatesQueryHandler` returns the full catalogue for `CanManageTemplates || CanManageUsers`) so User Managers can assign form access on Add/Edit user, while template managers only **work in** templates they have been given: a `Template:{id}:Read`/`Write` user grant from User Manager, or one they created (`CreateTemplateCommandHandler` grants the author Read + Write). This is intentional — the preset deliberately has no `Template:Any:Write`. Web greys out the rest (flexforms-web `.ai/features/admin-and-studio.md`).
 
 Per-template checks for non-admins (**Verified**):
 
@@ -57,6 +57,14 @@ Contributor invite checkboxes set the **effective** Application / ApplicationFil
 Same-name orphan replacement on upload (`UploadFileCommandHandler`) requires ApplicationFiles **Delete**, or that the orphan was uploaded by the same user. Write alone cannot remove another user's pending file by filename.
 
 File download/delete handlers require the file's application id to match the application id in the request.
+
+Additional API authorization invariants (**Verified**):
+- **Tenant-scoped `"Any"` grants**: user-level `"Any"` grants are persisted as `{tenantId:D}:Any` (`TenantScopedIdentityKey.CombineAny`) by `SetUserPermissionsCommandHandler`, filtered by `TenantPermissionFilter.BelongsToTenant` / `UserAccessibleTemplateService` / `TemplatePermissionClaimProvider` / `ChangeApplicationOwnerCommandHandler` / `GrantTemplateAccessToAllUsersCommandHandler`, and emitted as `"Any"` in claims/DTOs via `ToClaimResourceKey`. Bare `"Any"` grants match no tenant.
+- **Per-tenant Admin isolation**: `GetApplicationsByTemplateQueryHandler` relies strictly on tenant-scoped JWT claims (`CanReadAllApplications()`), never raw cross-tenant DB roles. `UserFactory` and `AssignUserRoleCommandHandler` never copy a tenant-scoped Admin role ID into global `Users.RoleId`.
+- **Admin role assignment**: assigning `RoleNames.Admin` in `AssignUserRoleCommandHandler` requires `IsInteractivePlatformAdmin()` (Tenant Admins receive 403).
+- **Listing by email**: `GetApplicationsForUserQueryHandler` (`GET /v1/Users/{email}/applications`) requires `CanReadAllApplications()` or an authenticated caller email matching `request.Email` (otherwise 403).
+- **Membership-checked tenant user mutations**: `RemoveUserFromTenantCommandHandler` and `UpdateUserTemplateAccessCommandHandler` require an active membership in the current tenant (404 otherwise) and only touch template/`Any` grants belonging to the current tenant.
+- **Contributor removal**: `RemoveContributorCommandHandler` refuses removing the lead applicant (`CreatedBy`, 400) and revokes both `ResourceType.Application` and `ResourceType.ApplicationFiles` grants for that application.
 
 ## 7. Edge cases
 

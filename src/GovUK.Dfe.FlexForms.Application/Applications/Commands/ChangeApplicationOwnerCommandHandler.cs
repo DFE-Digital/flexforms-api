@@ -112,6 +112,7 @@ public sealed class ChangeApplicationOwnerCommandHandler(
                 newOwner,
                 application.Id,
                 templateId,
+                tenant.Id,
                 actor.Id!,
                 membership.RoleId,
                 cancellationToken);
@@ -191,6 +192,7 @@ public sealed class ChangeApplicationOwnerCommandHandler(
         User user,
         ApplicationId applicationId,
         TemplateId templateId,
+        Guid tenantId,
         UserId grantedBy,
         RoleId membershipRoleId,
         CancellationToken cancellationToken)
@@ -220,7 +222,7 @@ public sealed class ChangeApplicationOwnerCommandHandler(
             membershipRoleId,
             cancellationToken);
 
-        if (HasTemplateReadAccess(user.Permissions, templateId)
+        if (HasTemplateReadAccess(user.Permissions, templateId, tenantId)
             || HasTemplateReadAccess(rolePermissions, templateId))
             return false;
 
@@ -249,14 +251,15 @@ public sealed class ChangeApplicationOwnerCommandHandler(
 
     private static bool HasTemplateReadAccess(
         IEnumerable<Permission> permissions,
-        TemplateId templateId)
+        TemplateId templateId,
+        Guid tenantId)
     {
         var key = templateId.Value.ToString();
         return permissions.Any(p =>
             p.ResourceType == ResourceType.Template
             && p.AccessType == AccessType.Read
             && (string.Equals(p.ResourceKey, key, StringComparison.OrdinalIgnoreCase)
-                || string.Equals(p.ResourceKey, PermissionConstants.AnyResourceKey, StringComparison.OrdinalIgnoreCase)));
+                || TenantScopedIdentityKey.AnyBelongsToTenant(p.ResourceKey, tenantId)));
     }
 
     private static bool HasTemplateReadAccess(

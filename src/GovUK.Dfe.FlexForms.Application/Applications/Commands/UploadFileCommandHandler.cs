@@ -98,6 +98,19 @@ public class UploadFileCommandHandler(
                 return Result<UploadDto>.NotFound("Application not found");
             }
 
+            var isAdmin = permissionCheckerService.IsAdmin();
+            if (application.Status == ApplicationStatus.Deleted || application.DeletedOn is not null)
+            {
+                return isAdmin
+                    ? Result<UploadDto>.Conflict("Cannot upload files to a deleted application")
+                    : Result<UploadDto>.NotFound("Application not found");
+            }
+
+            if (application.Status == ApplicationStatus.Submitted && !isAdmin)
+            {
+                return Result<UploadDto>.Conflict("Cannot upload files to a submitted application");
+            }
+
             // Generate hashed file name
             var hashedFileName = FileNameHasher.HashFileName(request.OriginalFileName);
             var storagePath = $"{application.ApplicationReference}/{hashedFileName}";

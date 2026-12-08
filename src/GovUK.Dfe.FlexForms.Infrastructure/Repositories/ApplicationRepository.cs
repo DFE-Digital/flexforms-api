@@ -58,7 +58,7 @@ public sealed class ApplicationRepository(ExternalApplicationsContext dbContext)
         // Minimal read: only fetch what the return payload and projection event need, plus an existence check.
         var application = await DbContext.Applications
             .AsNoTracking()
-            .Where(a => a.Id == applicationId)
+            .Where(a => a.Id == applicationId && a.Status != ApplicationStatus.Deleted && a.DeletedOn == null)
             .Select(a => new
             {
                 a.ApplicationReference,
@@ -75,7 +75,7 @@ public sealed class ApplicationRepository(ExternalApplicationsContext dbContext)
         // Update last-modified tracking and bump the revision without loading the Application aggregate graph.
         // The row stays write-locked until commit, so the revision read back below is ours alone.
         var updated = await DbContext.Applications
-            .Where(a => a.Id == applicationId)
+            .Where(a => a.Id == applicationId && a.Status != ApplicationStatus.Deleted && a.DeletedOn == null)
             .ExecuteUpdateAsync(setters => setters
                     .SetProperty(a => a.Status, a => a.Status == ApplicationStatus.Submitted ? a.Status : ApplicationStatus.InProgress)
                     .SetProperty(a => a.LastModifiedOn, lastModifiedOn)

@@ -1,11 +1,12 @@
 using GovUK.Dfe.CoreLibs.Contracts.ExternalApplications.Enums;
+using GovUK.Dfe.FlexForms.Domain.Common;
 
 namespace GovUK.Dfe.FlexForms.Domain.Services;
 
 /// <summary>
-/// Prefixes a per-user identity (email or client id) with a tenant id so grants and
-/// notification storage keys stay isolated when the same user exists on multiple tenants.
-/// Stored form is <c>{tenantId:D}:{identity}</c>.
+/// Prefixes a per-user identity (email, client id, or tenant-wide <c>Any</c> sentinel) with a
+/// tenant id so grants and notification storage keys stay isolated when the same user exists on
+/// multiple tenants. Stored form is <c>{tenantId:D}:{identity}</c>.
 /// </summary>
 public static class TenantScopedIdentityKey
 {
@@ -21,6 +22,33 @@ public static class TenantScopedIdentityKey
             throw new ArgumentException("Identity is required.", nameof(identity));
 
         return $"{tenantId:D}{Separator}{value}";
+    }
+
+    public static string CombineAny(Guid tenantId) =>
+        Combine(tenantId, PermissionConstants.AnyResourceKey);
+
+    public static bool IsAnyKey(string? resourceKey)
+    {
+        if (string.IsNullOrWhiteSpace(resourceKey))
+            return false;
+
+        if (string.Equals(resourceKey, PermissionConstants.AnyResourceKey, StringComparison.OrdinalIgnoreCase))
+            return true;
+
+        return TrySplit(resourceKey, out _, out var identity)
+               && string.Equals(identity, PermissionConstants.AnyResourceKey, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// True only when <paramref name="resourceKey"/> is a tenant-scoped <c>{tenantId}:Any</c> key
+    /// belonging to <paramref name="tenantId"/>. Unscoped bare <c>"Any"</c> returns false so a
+    /// tenant-wide grant can never cross into other tenants on a shared database.
+    /// </summary>
+    public static bool AnyBelongsToTenant(string? resourceKey, Guid tenantId)
+    {
+        return TrySplit(resourceKey, out var scopedTenantId, out var identity)
+               && scopedTenantId == tenantId
+               && string.Equals(identity, PermissionConstants.AnyResourceKey, StringComparison.OrdinalIgnoreCase);
     }
 
     public static bool TrySplit(string? resourceKey, out Guid tenantId, out string identity)
@@ -44,10 +72,14 @@ public static class TenantScopedIdentityKey
 
     public static string ToClaimResourceKey(ResourceType resourceType, string resourceKey)
     {
-        if (resourceType != ResourceType.Notifications)
-            return resourceKey;
+        if (TrySplit(resourceKey, out _, out var identity)
+            && (resourceType == ResourceType.Notifications
+                || string.Equals(identity, PermissionConstants.AnyResourceKey, StringComparison.OrdinalIgnoreCase)))
+        {
+            return identity;
+        }
 
-        return TrySplit(resourceKey, out _, out var identity) ? identity : resourceKey;
+        return resourceKey;
     }
 
     public static bool NotificationsBelongToTenant(string resourceKey, Guid tenantId)

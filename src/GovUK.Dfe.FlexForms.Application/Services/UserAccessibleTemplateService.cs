@@ -1,7 +1,7 @@
 using GovUK.Dfe.CoreLibs.Contracts.ExternalApplications.Enums;
-using GovUK.Dfe.FlexForms.Domain.Common;
 using GovUK.Dfe.FlexForms.Domain.Entities;
 using GovUK.Dfe.FlexForms.Domain.Services;
+using GovUK.Dfe.FlexForms.Domain.Tenancy;
 using GovUK.Dfe.FlexForms.Domain.ValueObjects;
 
 namespace GovUK.Dfe.FlexForms.Application.Services;
@@ -9,7 +9,8 @@ namespace GovUK.Dfe.FlexForms.Application.Services;
 /// <inheritdoc />
 public sealed class UserAccessibleTemplateService(
     ITenantTemplateCatalogue tenantTemplateCatalogue,
-    IPermissionCheckerService permissionCheckerService) : IUserAccessibleTemplateService
+    IPermissionCheckerService permissionCheckerService,
+    ITenantContextAccessor? tenantContextAccessor = null) : IUserAccessibleTemplateService
 {
     /// <inheritdoc />
     public async Task<IReadOnlyList<TemplateId>> GetAccessibleTemplateIdsAsync(
@@ -27,14 +28,12 @@ public sealed class UserAccessibleTemplateService(
             return catalogue;
 
         var permissionList = permissions as IList<Permission> ?? permissions.ToList();
+        var currentTenantId = tenantContextAccessor?.CurrentTenant?.Id;
 
-        // Template:Any:* unlocks every template in the current tenant catalogue.
-        if (permissionList.Any(p =>
+        // Tenant-scoped Template:{tenantId}:Any:* unlocks every template in that tenant's catalogue.
+        if (currentTenantId.HasValue && permissionList.Any(p =>
                 p.ResourceType == ResourceType.Template
-                && string.Equals(
-                    p.ResourceKey,
-                    PermissionConstants.AnyResourceKey,
-                    StringComparison.OrdinalIgnoreCase)))
+                && TenantScopedIdentityKey.AnyBelongsToTenant(p.ResourceKey, currentTenantId.Value)))
         {
             return catalogue;
         }

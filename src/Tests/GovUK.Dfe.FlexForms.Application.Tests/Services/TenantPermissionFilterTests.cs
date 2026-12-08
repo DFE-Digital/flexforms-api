@@ -102,17 +102,29 @@ public class TenantPermissionFilterTests
     }
 
     [Fact]
-    public void BelongsToTenant_ShouldKeepTenantWideAnyPermission()
+    public void BelongsToTenant_ShouldKeepOnlyCurrentTenantScopedAnyPermissions()
     {
         var userId = new UserId(Guid.NewGuid());
         var tenantTemplateIds = new HashSet<Guid> { _tenantTemplateId };
-        var permission = CreatePermission(userId, ResourceType.Application, PermissionConstants.AnyResourceKey, AccessType.Read);
+        var map = new Dictionary<Guid, TenantPermissionFilter.ApplicationOwnership>();
 
-        Assert.True(TenantPermissionFilter.BelongsToTenant(
-            permission,
-            _currentTenantId,
-            tenantTemplateIds,
-            new Dictionary<Guid, TenantPermissionFilter.ApplicationOwnership>()));
+        foreach (var resourceType in new[]
+                 {
+                     ResourceType.Application,
+                     ResourceType.ApplicationFiles,
+                     ResourceType.Template,
+                     ResourceType.FileValidation,
+                     ResourceType.User
+                 })
+        {
+            var current = CreatePermission(userId, resourceType, TenantScopedIdentityKey.CombineAny(_currentTenantId), AccessType.Read);
+            var other = CreatePermission(userId, resourceType, TenantScopedIdentityKey.CombineAny(_otherTenantId), AccessType.Read);
+            var unscoped = CreatePermission(userId, resourceType, PermissionConstants.AnyResourceKey, AccessType.Read);
+
+            Assert.True(TenantPermissionFilter.BelongsToTenant(current, _currentTenantId, tenantTemplateIds, map));
+            Assert.False(TenantPermissionFilter.BelongsToTenant(other, _currentTenantId, tenantTemplateIds, map));
+            Assert.False(TenantPermissionFilter.BelongsToTenant(unscoped, _currentTenantId, tenantTemplateIds, map));
+        }
     }
 
     [Fact]

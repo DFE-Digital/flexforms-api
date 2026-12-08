@@ -346,7 +346,7 @@ namespace GovUK.Dfe.FlexForms.Api.Tests.Integration.Controllers
             factory.TestClaims = new List<Claim>
             {
                 new Claim(ClaimTypes.Role, "API.Read"),
-                new Claim("permission", $"Application:{EaContextSeeder.ApplicationId}:Read")
+                new Claim("permission", "Application:Any:Read")
             };
 
             httpClient.DefaultRequestHeaders.Authorization =
@@ -356,6 +356,28 @@ namespace GovUK.Dfe.FlexForms.Api.Tests.Integration.Controllers
 
             Assert.NotNull(list);
             Assert.NotEmpty(list!.Items);
+        }
+
+        [Theory]
+        [CustomAutoData(typeof(CustomWebApplicationDbContextFactoryCustomization))]
+        public async Task GetApplicationsForUserAsync_ShouldReturnForbidden_WhenApplicantRequestsAnotherUsersEmail(
+            CustomWebApplicationDbContextFactory<Program> factory,
+            IApplicationsClient appsClient,
+            HttpClient httpClient)
+        {
+            factory.TestClaims = new List<Claim>
+            {
+                new Claim(ClaimTypes.Email, "alice@example.com"),
+                new Claim("permission", $"Application:{EaContextSeeder.ApplicationId}:Read")
+            };
+
+            httpClient.DefaultRequestHeaders.Authorization =
+                new AuthenticationHeaderValue("Bearer", "user-token");
+
+            var ex = await Assert.ThrowsAsync<ExternalApplicationsException<ExceptionResponse>>(
+                () => appsClient.GetApplicationsForUserAsync("bob@example.com"));
+
+            Assert.Equal(403, ex.StatusCode);
         }
 
         [Theory]

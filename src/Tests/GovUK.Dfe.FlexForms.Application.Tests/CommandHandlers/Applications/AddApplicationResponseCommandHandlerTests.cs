@@ -11,6 +11,7 @@ using GovUK.Dfe.FlexForms.Domain.Services;
 using GovUK.Dfe.FlexForms.Domain.ValueObjects;
 using GovUK.Dfe.FlexForms.Tests.Common.Customizations.Entities;
 using MediatR;
+using MockQueryable.NSubstitute;
 using NSubstitute;
 using ApplicationId = GovUK.Dfe.FlexForms.Domain.ValueObjects.ApplicationId;
 
@@ -24,6 +25,24 @@ public class AddApplicationResponseCommandHandlerTests
         filter.ApplicationBelongsToCurrentTenantAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
             .Returns(belongsToTenant);
         return filter;
+    }
+
+    private static Domain.Entities.Application CreateApplication(
+        Guid applicationId,
+        UserId createdBy,
+        ApplicationStatus status = ApplicationStatus.InProgress) =>
+        new(
+            new ApplicationId(applicationId),
+            "APP-001",
+            new TemplateVersionId(Guid.NewGuid()),
+            DateTime.UtcNow,
+            createdBy,
+            status);
+
+    private static void SetupApplications(IApplicationRepository applicationRepository, params Domain.Entities.Application[] applications)
+    {
+        var dbSet = applications.AsQueryable().BuildMockDbSet();
+        applicationRepository.Query().Returns(dbSet);
     }
 
     [Theory]
@@ -42,6 +61,7 @@ public class AddApplicationResponseCommandHandlerTests
         permissionCheckerService.HasPermission(ResourceType.Application, command.ApplicationId.ToString(), AccessType.Write).Returns(true);
 
         var appDomainId = new ApplicationId(command.ApplicationId);
+        SetupApplications(applicationRepository, CreateApplication(command.ApplicationId, user.Id!));
         var now = DateTime.UtcNow;
         var newResponse = new ApplicationResponse(new ResponseId(Guid.NewGuid()), appDomainId, responseBody, now, user.Id!);
         var domainEvent = new GovUK.Dfe.FlexForms.Domain.Events.ApplicationResponseAddedEvent(appDomainId, newResponse.Id!, user.Id!, now);
@@ -88,6 +108,7 @@ public class AddApplicationResponseCommandHandlerTests
         permissionCheckerService.HasPermission(ResourceType.Application, command.ApplicationId.ToString(), AccessType.Write).Returns(true);
 
         var appDomainId = new ApplicationId(command.ApplicationId);
+        SetupApplications(applicationRepository, CreateApplication(command.ApplicationId, user.Id!));
         var now = DateTime.UtcNow;
         var newResponse = new ApplicationResponse(new ResponseId(Guid.NewGuid()), appDomainId, responseBody, now, user.Id!);
         var domainEvent = new GovUK.Dfe.FlexForms.Domain.Events.ApplicationResponseAddedEvent(appDomainId, newResponse.Id!, user.Id!, now);
@@ -222,6 +243,7 @@ public class AddApplicationResponseCommandHandlerTests
             null);
 
         permissionCheckerService.HasPermission(ResourceType.Application, command.ApplicationId.ToString(), AccessType.Write).Returns(true);
+        SetupApplications(applicationRepository);
 
         command = command with
         {
@@ -276,6 +298,7 @@ public class AddApplicationResponseCommandHandlerTests
         var command = new AddApplicationResponseCommand(applicationId, "this is not base64");
         var user = new User(new UserId(Guid.NewGuid()), new RoleId(Guid.NewGuid()), "Test User", "test@example.com", DateTime.UtcNow, null, null, null);
         permissionCheckerService.HasPermission(ResourceType.Application, command.ApplicationId.ToString(), AccessType.Write).Returns(true);
+        SetupApplications(applicationRepository, CreateApplication(command.ApplicationId, user.Id!));
 
         var mediator = Substitute.For<IMediator>();
         var handler = new AddApplicationResponseCommandHandler(
@@ -292,5 +315,113 @@ public class AddApplicationResponseCommandHandlerTests
 
         Assert.False(result.IsSuccess);
         Assert.Equal("Invalid Base64 format for ResponseBody", result.Error);
+    }
+
+    [Theory]
+    [CustomAutoData(typeof(ApplicationCustomization))]
+    public async Task Handle_ShouldReturnConflict_WhenApplicantEditsSubmittedApplication(
+        Guid applicationId,
+        string responseBody,
+        IPermissionCheckerService permissionCheckerService,
+        IApplicationRepository applicationRepository,
+        IApplicationResponseAppender responseAppender)
+    {
+        var encodedBody = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(responseBody));
+        var command = new AddApplicationResponseCommand(applicationId, encodedBody);
+        var user = new User(new UserId(Guid.NewGuid()), new RoleId(Guid.NewGuid()), "Test User", "test@example.com", DateTime.UtcNow, null, null, null);
+        permissionCheckerService.HasPermission(ResourceType.Application, command.ApplicationId.ToString(), AccessType.Write).Returns(true);
+        permissionCheckerService.IsAdmin().Returns(false);
+        SetupApplications(applicationRepository, CreateApplication(command.ApplicationId, user.Id!, ApplicationStatus.Submitted));
+
+        var handler = new AddApplicationResponseCommandHandler(
+            AuthenticatedUserServiceTestHelper.MockReturningUser(user),
+            permissionCheckerService,
+            applicationRepository,
+            responseAppender,
+            Substitute.For<IUserCacheInvalidator>(),
+            CreateTenantPermissionFilter(),
+            Substitute.For<IProjectionEventPublisher>(),
+            Substitute.For<IMediator>());
+
+        var result = await handler.Handle(command, CancellationToken.None);
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal(DomainErrorCode.Conflict, result.ErrorCode);
+    }
+
+    [Theory]
+    [CustomAutoData(typeof(ApplicationCustomization))]
+    public async Task Handle_ShouldAllowAdminToEditSubmittedApplication(
+        Guid applicationId,
+        string responseBody,
+        IPermissionCheckerService permissionCheckerService,
+        IApplicationRepository applicationRepository,
+        IApplicationResponseAppender responseAppender)
+    {
+        var encodedBody = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(responseBody));
+        var command = new AddApplicationResponseCommand(applicationId, encodedBody);
+        var user = new User(new UserId(Guid.NewGuid()), new RoleId(Guid.NewGuid()), "Admin", "admin@example.com", DateTime.UtcNow, null, null, null);
+        permissionCheckerService.HasPermission(ResourceType.Application, command.ApplicationId.ToString(), AccessType.Write).Returns(true);
+        permissionCheckerService.IsAdmin().Returns(true);
+        SetupApplications(applicationRepository, CreateApplication(command.ApplicationId, user.Id!, ApplicationStatus.Submitted));
+
+        var appDomainId = new ApplicationId(command.ApplicationId);
+        var now = DateTime.UtcNow;
+        var newResponse = new ApplicationResponse(new ResponseId(Guid.NewGuid()), appDomainId, responseBody, now, user.Id!);
+        var domainEvent = new GovUK.Dfe.FlexForms.Domain.Events.ApplicationResponseAddedEvent(appDomainId, newResponse.Id!, user.Id!, now);
+        responseAppender.Create(appDomainId, responseBody, user.Id!, Arg.Any<DateTime?>())
+            .Returns(new ApplicationResponseAppendResult(now, newResponse, domainEvent));
+        applicationRepository.AppendResponseVersionAsync(appDomainId, newResponse, now, user.Id!, Arg.Any<CancellationToken>(), Arg.Any<Func<ResponseVersionAppended, CancellationToken, Task>?>())
+            .Returns(("APP-001", newResponse));
+
+        var handler = new AddApplicationResponseCommandHandler(
+            AuthenticatedUserServiceTestHelper.MockReturningUser(user),
+            permissionCheckerService,
+            applicationRepository,
+            responseAppender,
+            Substitute.For<IUserCacheInvalidator>(),
+            CreateTenantPermissionFilter(),
+            Substitute.For<IProjectionEventPublisher>(),
+            Substitute.For<IMediator>());
+
+        var result = await handler.Handle(command, CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+    }
+
+    [Theory]
+    [CustomAutoData(typeof(ApplicationCustomization))]
+    public async Task Handle_ShouldRejectDeletedApplication_WithNotFoundForNonAdminAndConflictForAdmin(
+        Guid applicationId,
+        string responseBody,
+        IPermissionCheckerService permissionCheckerService,
+        IApplicationRepository applicationRepository,
+        IApplicationResponseAppender responseAppender)
+    {
+        var encodedBody = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(responseBody));
+        var command = new AddApplicationResponseCommand(applicationId, encodedBody);
+        var user = new User(new UserId(Guid.NewGuid()), new RoleId(Guid.NewGuid()), "User", "user@example.com", DateTime.UtcNow, null, null, null);
+        permissionCheckerService.HasPermission(ResourceType.Application, command.ApplicationId.ToString(), AccessType.Write).Returns(true);
+        SetupApplications(applicationRepository, CreateApplication(command.ApplicationId, user.Id!, ApplicationStatus.Deleted));
+
+        var handler = new AddApplicationResponseCommandHandler(
+            AuthenticatedUserServiceTestHelper.MockReturningUser(user),
+            permissionCheckerService,
+            applicationRepository,
+            responseAppender,
+            Substitute.For<IUserCacheInvalidator>(),
+            CreateTenantPermissionFilter(),
+            Substitute.For<IProjectionEventPublisher>(),
+            Substitute.For<IMediator>());
+
+        permissionCheckerService.IsAdmin().Returns(false);
+        var nonAdminResult = await handler.Handle(command, CancellationToken.None);
+        Assert.False(nonAdminResult.IsSuccess);
+        Assert.Equal(DomainErrorCode.NotFound, nonAdminResult.ErrorCode);
+
+        permissionCheckerService.IsAdmin().Returns(true);
+        var adminResult = await handler.Handle(command, CancellationToken.None);
+        Assert.False(adminResult.IsSuccess);
+        Assert.Equal(DomainErrorCode.Conflict, adminResult.ErrorCode);
     }
 }

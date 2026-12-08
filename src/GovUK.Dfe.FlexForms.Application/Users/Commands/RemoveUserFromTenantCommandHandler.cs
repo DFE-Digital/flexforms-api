@@ -61,6 +61,14 @@ public sealed class RemoveUserFromTenantCommandHandler(
         if (user is null)
             return Result<bool>.NotFound("User not found");
 
+        var membership = await tenantMembershipService.GetActiveMembershipAsync(
+            currentTenant.Id,
+            userId,
+            cancellationToken);
+
+        if (membership is null)
+            return Result<bool>.NotFound("User is not an active member of this tenant");
+
         if (!string.IsNullOrWhiteSpace(actingEmail)
             && string.Equals(user.Email, actingEmail, StringComparison.OrdinalIgnoreCase))
         {
@@ -81,14 +89,11 @@ public sealed class RemoveUserFromTenantCommandHandler(
                 userFactory.RemoveTemplatePermissionsFromUser(user, tenantTemplateIds);
         }
 
-        // Also remove Template "Any" grants — those are tenant-wide create/access
-        // capabilities, not application case access.
+        // Also remove tenant-scoped Template "Any" grants for this tenant only — never strip
+        // grants belonging to another tenant.
         foreach (var anyTemplateGrant in user.Permissions
                      .Where(p => p.ResourceType == ResourceType.Template
-                                 && string.Equals(
-                                     p.ResourceKey,
-                                     Domain.Common.PermissionConstants.AnyResourceKey,
-                                     StringComparison.OrdinalIgnoreCase))
+                                 && TenantScopedIdentityKey.AnyBelongsToTenant(p.ResourceKey, currentTenant.Id))
                      .ToList())
         {
             userFactory.RemovePermissionFromUser(user, anyTemplateGrant);

@@ -526,4 +526,94 @@ public class RemoveContributorCommandHandlerTests
         await unitOfWork.DidNotReceive()
             .CommitAsync(Arg.Any<CancellationToken>());
     }
-} 
+
+    [Fact]
+    public async Task Handle_ShouldRemoveBothApplicationAndApplicationFilesPermissions()
+    {
+        var applicationId = Guid.NewGuid();
+        var owner = new User(new UserId(Guid.NewGuid()), new RoleId(Guid.NewGuid()), "Owner", "owner@example.com", DateTime.UtcNow, null, null, null);
+        var contributor = new User(new UserId(Guid.NewGuid()), new RoleId(Guid.NewGuid()), "Contributor", "contrib@example.com", DateTime.UtcNow, null, null, null);
+        var application = new Domain.Entities.Application(new ApplicationId(applicationId), "APP-001", new TemplateVersionId(Guid.NewGuid()), DateTime.UtcNow, owner.Id!);
+
+        var realFactory = new UserFactory();
+        realFactory.AddPermissionToUser(contributor, applicationId.ToString(), ResourceType.Application, [AccessType.Read, AccessType.Write], owner.Id!, application.Id, DateTime.UtcNow);
+        realFactory.AddPermissionToUser(contributor, applicationId.ToString(), ResourceType.ApplicationFiles, [AccessType.Read, AccessType.Write, AccessType.Delete], owner.Id!, application.Id, DateTime.UtcNow);
+
+        var httpContextAccessor = Substitute.For<IHttpContextAccessor>();
+        httpContextAccessor.HttpContext.Returns(new DefaultHttpContext
+        {
+            User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Email, owner.Email)], "TestAuth"))
+        });
+
+        var userRepo = Substitute.For<IEaRepository<User>>();
+        var usersDbSet = new[] { owner, contributor }.AsQueryable().BuildMockDbSet();
+        userRepo.Query().Returns(usersDbSet);
+
+        var applicationRepo = Substitute.For<IEaRepository<Domain.Entities.Application>>();
+        var appsDbSet = new[] { application }.AsQueryable().BuildMockDbSet();
+        applicationRepo.Query().Returns(appsDbSet);
+
+        var permissionCheckerService = Substitute.For<IPermissionCheckerService>();
+        permissionCheckerService.IsApplicationOwner(application, owner.Id!.Value.ToString()).Returns(true);
+
+        var unitOfWork = Substitute.For<IUnitOfWork>();
+        var handler = new RemoveContributorCommandHandler(
+            applicationRepo,
+            userRepo,
+            httpContextAccessor,
+            permissionCheckerService,
+            realFactory,
+            Substitute.For<IUserCacheInvalidator>(),
+            CreateTenantPermissionFilter(),
+            unitOfWork);
+
+        var result = await handler.Handle(new RemoveContributorCommand(applicationId, contributor.Id!.Value), CancellationToken.None);
+
+        Assert.True(result.IsSuccess, result.Error);
+        Assert.Empty(contributor.Permissions);
+        await unitOfWork.Received(1).CommitAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Handle_ShouldRejectRemovingApplicationOwner_EvenWhenCallerIsAdmin()
+    {
+        var applicationId = Guid.NewGuid();
+        var owner = new User(new UserId(Guid.NewGuid()), new RoleId(Guid.NewGuid()), "Owner", "owner@example.com", DateTime.UtcNow, null, null, null);
+        var admin = new User(new UserId(Guid.NewGuid()), new RoleId(Guid.NewGuid()), "Admin", "admin@example.com", DateTime.UtcNow, null, null, null);
+        var application = new Domain.Entities.Application(new ApplicationId(applicationId), "APP-001", new TemplateVersionId(Guid.NewGuid()), DateTime.UtcNow, owner.Id!);
+
+        var httpContextAccessor = Substitute.For<IHttpContextAccessor>();
+        httpContextAccessor.HttpContext.Returns(new DefaultHttpContext
+        {
+            User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Email, admin.Email)], "TestAuth"))
+        });
+
+        var userRepo = Substitute.For<IEaRepository<User>>();
+        var usersDbSet = new[] { admin, owner }.AsQueryable().BuildMockDbSet();
+        userRepo.Query().Returns(usersDbSet);
+
+        var applicationRepo = Substitute.For<IEaRepository<Domain.Entities.Application>>();
+        var appsDbSet = new[] { application }.AsQueryable().BuildMockDbSet();
+        applicationRepo.Query().Returns(appsDbSet);
+
+        var permissionCheckerService = Substitute.For<IPermissionCheckerService>();
+        permissionCheckerService.IsAdmin().Returns(true);
+
+        var unitOfWork = Substitute.For<IUnitOfWork>();
+        var handler = new RemoveContributorCommandHandler(
+            applicationRepo,
+            userRepo,
+            httpContextAccessor,
+            permissionCheckerService,
+            new UserFactory(),
+            Substitute.For<IUserCacheInvalidator>(),
+            CreateTenantPermissionFilter(),
+            unitOfWork);
+
+        var result = await handler.Handle(new RemoveContributorCommand(applicationId, owner.Id!.Value), CancellationToken.None);
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal(DomainErrorCode.Validation, result.ErrorCode);
+        await unitOfWork.DidNotReceive().CommitAsync(Arg.Any<CancellationToken>());
+    }
+}

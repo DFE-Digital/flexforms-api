@@ -1,5 +1,6 @@
 using GovUK.Dfe.CoreLibs.Contracts.ExternalApplications.Enums;
 using GovUK.Dfe.CoreLibs.Security.Interfaces;
+using GovUK.Dfe.FlexForms.Application.Services;
 using GovUK.Dfe.FlexForms.Application.Users.QueryObjects;
 using GovUK.Dfe.FlexForms.Domain.Entities;
 using GovUK.Dfe.FlexForms.Domain.Interfaces.Repositories;
@@ -20,7 +21,8 @@ namespace GovUK.Dfe.FlexForms.Api.Security;
 public class TemplatePermissionsClaimProvider(
     ILogger<TemplatePermissionsClaimProvider> logger,
     IEaRepository<User> userRepo,
-    IHttpContextAccessor httpContextAccessor) : ICustomClaimProvider
+    IHttpContextAccessor httpContextAccessor,
+    ITenantPermissionFilter tenantPermissionFilter) : ICustomClaimProvider
 {
     public async Task<IEnumerable<Claim>> GetClaimsAsync(ClaimsPrincipal principal)
     {
@@ -64,9 +66,12 @@ public class TemplatePermissionsClaimProvider(
         if (userWithPerms is null)
             return Array.Empty<Claim>();
 
-        return UserTemplateAccess.GetTemplateGrants(userWithPerms)
+        var templateGrants = await tenantPermissionFilter.FilterToCurrentTenantAsync(
+            UserTemplateAccess.GetTemplateGrants(userWithPerms));
+
+        return templateGrants
             .Select(p => new Claim(
                 "permission",
-                $"{ResourceType.Template}:{p.ResourceKey}:{p.AccessType}"));
+                $"{ResourceType.Template}:{TenantScopedIdentityKey.ToClaimResourceKey(p.ResourceType, p.ResourceKey)}:{p.AccessType}"));
     }
 }

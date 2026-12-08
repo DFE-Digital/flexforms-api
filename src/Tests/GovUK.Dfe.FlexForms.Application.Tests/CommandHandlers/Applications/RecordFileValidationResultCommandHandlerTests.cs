@@ -1,6 +1,7 @@
 using GovUK.Dfe.CoreLibs.Contracts.ExternalApplications.Enums;
 using GovUK.Dfe.CoreLibs.Contracts.ExternalApplications.Models.Response;
 using GovUK.Dfe.FlexForms.Application.Applications.Commands;
+using GovUK.Dfe.FlexForms.Application.Services;
 using GovUK.Dfe.FlexForms.Domain.Entities;
 using GovUK.Dfe.FlexForms.Domain.Interfaces;
 using GovUK.Dfe.FlexForms.Domain.Interfaces.Repositories;
@@ -17,6 +18,14 @@ namespace GovUK.Dfe.FlexForms.Application.Tests.CommandHandlers.Applications;
 
 public class RecordFileValidationResultCommandHandlerTests
 {
+    private static ITenantPermissionFilter CreateTenantFilter(bool belongsToTenant = true)
+    {
+        var filter = Substitute.For<ITenantPermissionFilter>();
+        filter.ApplicationBelongsToCurrentTenantAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(belongsToTenant);
+        return filter;
+    }
+
     [Fact]
     public async Task Handle_ShouldRecordFailedResult_WhenFileIsPending()
     {
@@ -32,6 +41,7 @@ public class RecordFileValidationResultCommandHandlerTests
         var handler = new RecordFileValidationResultCommandHandler(
             fileRepo,
             permissions,
+            CreateTenantFilter(),
             unitOfWork,
             NullLogger<RecordFileValidationResultCommandHandler>.Instance);
 
@@ -55,6 +65,7 @@ public class RecordFileValidationResultCommandHandlerTests
         var handler = new RecordFileValidationResultCommandHandler(
             fileRepo,
             Substitute.For<IPermissionCheckerService>(),
+            CreateTenantFilter(),
             Substitute.For<IUnitOfWork>(),
             NullLogger<RecordFileValidationResultCommandHandler>.Instance);
 
@@ -64,6 +75,34 @@ public class RecordFileValidationResultCommandHandlerTests
 
         Assert.False(result.IsSuccess);
         Assert.Equal("File not found", result.Error);
+    }
+
+    [Fact]
+    public async Task Handle_ShouldReturnNotFound_WhenFileBelongsToAnotherTenant()
+    {
+        var file = CreatePendingFile(out _);
+        var fileRepo = Substitute.For<IEaRepository<File>>();
+        var files = new[] { file }.AsQueryable().BuildMockDbSet();
+        fileRepo.Query().Returns(files);
+
+        var permissions = Substitute.For<IPermissionCheckerService>();
+        permissions.CanWriteFileValidation(Arg.Any<string>()).Returns(true);
+
+        var unitOfWork = Substitute.For<IUnitOfWork>();
+        var handler = new RecordFileValidationResultCommandHandler(
+            fileRepo,
+            permissions,
+            CreateTenantFilter(belongsToTenant: false),
+            unitOfWork,
+            NullLogger<RecordFileValidationResultCommandHandler>.Instance);
+
+        var result = await handler.Handle(
+            new RecordFileValidationResultCommand(file.Id!.Value, true, null, null, null),
+            CancellationToken.None);
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal(DomainErrorCode.NotFound, result.ErrorCode);
+        await unitOfWork.DidNotReceive().CommitAsync(Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -80,6 +119,7 @@ public class RecordFileValidationResultCommandHandlerTests
         var handler = new RecordFileValidationResultCommandHandler(
             fileRepo,
             permissions,
+            CreateTenantFilter(),
             Substitute.For<IUnitOfWork>(),
             NullLogger<RecordFileValidationResultCommandHandler>.Instance);
 
@@ -105,6 +145,33 @@ public class RecordFileValidationResultCommandHandlerTests
         var handler = new RecordFileValidationResultCommandHandler(
             fileRepo,
             permissions,
+            CreateTenantFilter(),
+            Substitute.For<IUnitOfWork>(),
+            NullLogger<RecordFileValidationResultCommandHandler>.Instance);
+
+        var result = await handler.Handle(
+            new RecordFileValidationResultCommand(file.Id!.Value, true, null, null, null),
+            CancellationToken.None);
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal(DomainErrorCode.Conflict, result.ErrorCode);
+    }
+
+    [Fact]
+    public async Task Handle_ShouldConflict_WhenApplicationDeleted()
+    {
+        var file = CreatePendingFile(out _, ApplicationStatus.Deleted);
+        var fileRepo = Substitute.For<IEaRepository<File>>();
+        var files = new[] { file }.AsQueryable().BuildMockDbSet();
+        fileRepo.Query().Returns(files);
+
+        var permissions = Substitute.For<IPermissionCheckerService>();
+        permissions.CanWriteFileValidation(Arg.Any<string>()).Returns(true);
+
+        var handler = new RecordFileValidationResultCommandHandler(
+            fileRepo,
+            permissions,
+            CreateTenantFilter(),
             Substitute.For<IUnitOfWork>(),
             NullLogger<RecordFileValidationResultCommandHandler>.Instance);
 

@@ -1,11 +1,13 @@
 using GovUK.Dfe.CoreLibs.Caching.Helpers;
 using GovUK.Dfe.CoreLibs.Caching.Interfaces;
+using GovUK.Dfe.CoreLibs.Contracts.ExternalApplications.Enums;
 using GovUK.Dfe.CoreLibs.Contracts.ExternalApplications.Models.Response;
 using GovUK.Dfe.FlexForms.Application.Common;
 using GovUK.Dfe.FlexForms.Application.Services;
 using GovUK.Dfe.FlexForms.Application.Users.QueryObjects;
 using GovUK.Dfe.FlexForms.Domain.Entities;
 using GovUK.Dfe.FlexForms.Domain.Interfaces.Repositories;
+using GovUK.Dfe.FlexForms.Domain.Services;
 using GovUK.Dfe.FlexForms.Domain.Tenancy;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -28,7 +30,8 @@ public sealed class GetApplicationsForUserByExternalProviderIdQueryHandler(
     ICacheService<IRedisCacheType> cacheService,
     ITenantContextAccessor tenantContextAccessor,
     IUserAccessibleTemplateService userAccessibleTemplateService,
-    ITenantTemplateCatalogue tenantTemplateCatalogue)
+    ITenantTemplateCatalogue tenantTemplateCatalogue,
+    IPermissionCheckerService? permissionCheckerService = null)
     : IRequestHandler<GetApplicationsForUserByExternalProviderIdQuery, Result<PagedResult<ApplicationDto>>>
 {
     public async Task<Result<PagedResult<ApplicationDto>>> Handle(
@@ -37,9 +40,10 @@ public sealed class GetApplicationsForUserByExternalProviderIdQueryHandler(
     {
         try
         {
+            var isAdmin = permissionCheckerService?.IsAdmin() ?? false;
             var searchKey = request.Search?.ToCacheKeySuffix() ?? "";
             var baseCacheKey =
-                $"Applications_ForUserExternal_{CacheKeyHelper.GenerateHashedCacheKey(request.ExternalProviderId)}_t{request.TemplateId}_{searchKey}_p{request.PageNumber}_ps{request.PageSize}";
+                $"Applications_ForUserExternal_{CacheKeyHelper.GenerateHashedCacheKey(request.ExternalProviderId)}_t{request.TemplateId}_{searchKey}_p{request.PageNumber}_ps{request.PageSize}_adm{(isAdmin ? 1 : 0)}";
             var cacheKey = TenantCacheKeyHelper.CreateTenantScopedKey(tenantContextAccessor, baseCacheKey);
             var methodName = nameof(GetApplicationsForUserByExternalProviderIdQueryHandler);
 
@@ -47,6 +51,12 @@ public sealed class GetApplicationsForUserByExternalProviderIdQueryHandler(
                 cacheKey,
                 async () =>
                 {
+                    if (!isAdmin && request.Search?.Status == ApplicationStatus.Deleted)
+                    {
+                        return Result<PagedResult<ApplicationDto>>.Success(
+                            ApplicationListingQueryBuilder.EmptyPagedResult(request.PageNumber, request.PageSize));
+                    }
+
                     var dbUser = await new GetUserByExternalProviderIdQueryObject(request.ExternalProviderId)
                         .Apply(userRepo.Query().AsNoTracking())
                         .FirstOrDefaultAsync(cancellationToken);
@@ -88,6 +98,9 @@ public sealed class GetApplicationsForUserByExternalProviderIdQueryHandler(
                         appRepo,
                         applicationIds,
                         templateIdsFilter);
+
+                    if (!isAdmin)
+                        query = ApplicationListingQueryBuilder.ExcludeDeleted(query);
 
                     query = ApplicationListingQueryBuilder.ApplySearchFilters(query, request.Search);
 

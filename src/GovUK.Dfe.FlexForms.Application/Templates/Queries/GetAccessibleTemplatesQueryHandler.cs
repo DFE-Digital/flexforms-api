@@ -41,8 +41,10 @@ public sealed class GetAccessibleTemplatesQueryHandler(
         {
             IReadOnlyList<TemplateId> accessibleIds;
             var canManageTemplates = permissionCheckerService.CanManageTemplates();
+            var canManageUsers = permissionCheckerService.CanManageUsers();
+            var canViewFullCatalogue = canManageTemplates || canManageUsers;
 
-            if (canManageTemplates)
+            if (canViewFullCatalogue)
             {
                 accessibleIds = await tenantTemplateCatalogue.GetTemplateIdsAsync(cancellationToken);
             }
@@ -95,8 +97,8 @@ public sealed class GetAccessibleTemplatesQueryHandler(
             var templatesQuery = new GetTemplatesByIdsQueryObject(accessibleIds)
                 .Apply(templateRepository.Query().AsNoTracking());
 
-            // End users only see live templates; template managers/admins see all for preview/publish.
-            if (!canManageTemplates)
+            // End users only see live templates; template/user managers and admins see all for preview/publish/user assignment.
+            if (!canViewFullCatalogue)
             {
                 templatesQuery = templatesQuery.Where(t => t.IsLive);
             }

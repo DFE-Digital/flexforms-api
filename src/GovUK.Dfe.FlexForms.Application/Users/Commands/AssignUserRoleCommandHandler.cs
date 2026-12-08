@@ -76,6 +76,12 @@ public sealed class AssignUserRoleCommandHandler(
         var isSystemAssignable = systemRole is not null;
         var membershipRoleName = systemRole ?? roleName;
 
+        if (string.Equals(membershipRoleName, RoleNames.Admin, StringComparison.OrdinalIgnoreCase)
+            && !permissionCheckerService.IsInteractivePlatformAdmin())
+        {
+            return Result<UserDto>.Forbid("Only platform SuperAdmins can assign the tenant Admin role");
+        }
+
         if (!isSystemAssignable)
         {
             var customRole = await tenantRoleService.GetByNameAsync(
@@ -144,16 +150,16 @@ public sealed class AssignUserRoleCommandHandler(
                 existingUserWasActiveMember = membership is not null;
             }
 
-            currentRoleName ??= existingUser.Role?.Name
+            var globalRoleName = existingUser.Role?.Name
                 ?? RoleNames.FromRoleId(existingUser.RoleId.Value);
 
-            previousRoleName = currentRoleName;
-
-            if (RoleNames.IsPlatformSuperAdminUser(currentRoleName, existingUser.RoleId.Value))
+            if (RoleNames.IsPlatformSuperAdminUser(currentRoleName ?? globalRoleName, existingUser.RoleId.Value))
             {
                 return Result<UserDto>.Forbid(
                     "Cannot change a platform SuperAdmin membership through tenant role assignment");
             }
+
+            previousRoleName = currentRoleName;
 
             if (RoleNames.IsDowngradeToUser(currentRoleName, membershipRoleName))
             {
@@ -286,13 +292,6 @@ public sealed class AssignUserRoleCommandHandler(
             user.Id,
             membershipRoleName,
             cancellationToken);
-
-        // Keep Users.RoleId aligned with the tenant membership role for Admin assignments.
-        if (string.Equals(membershipRoleName, RoleNames.Admin, StringComparison.OrdinalIgnoreCase)
-            && !RoleNames.IsPlatformSuperAdminRoleId(upsertedMembership.RoleId.Value))
-        {
-            user.AssignRole(upsertedMembership.RoleId);
-        }
 
         await unitOfWork.CommitAsync(cancellationToken);
 

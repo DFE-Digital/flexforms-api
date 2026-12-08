@@ -10,8 +10,10 @@ using GovUK.Dfe.FlexForms.Domain.Interfaces.Repositories;
 using GovUK.Dfe.FlexForms.Domain.Services;
 using GovUK.Dfe.FlexForms.Domain.Tenancy;
 using MediatR;
+using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using System.Security.Claims;
 
 namespace GovUK.Dfe.FlexForms.Application.Applications.Queries;
 
@@ -33,7 +35,8 @@ public sealed class GetApplicationsForUserQueryHandler(
     ITenantContextAccessor tenantContextAccessor,
     IUserAccessibleTemplateService userAccessibleTemplateService,
     ITenantTemplateCatalogue tenantTemplateCatalogue,
-    ILogger<GetApplicationsForUserQueryHandler> logger)
+    ILogger<GetApplicationsForUserQueryHandler> logger,
+    IHttpContextAccessor? httpContextAccessor = null)
     : IRequestHandler<GetApplicationsForUserQuery, Result<PagedResult<ApplicationDto>>>
 {
     public async Task<Result<PagedResult<ApplicationDto>>> Handle(
@@ -42,11 +45,19 @@ public sealed class GetApplicationsForUserQueryHandler(
     {
         try
         {
+            var requestedEmail = request.Email.Trim();
+            if (!CanAccessTargetUserApplications(requestedEmail))
+            {
+                return Result<PagedResult<ApplicationDto>>.Forbid(
+                    "User does not have permission to list applications for another user");
+            }
+
+            var isAdmin = permissionCheckerService.IsAdmin();
             var tenantName = tenantContextAccessor.CurrentTenant?.Name ?? "(none)";
             var searchKey = request.Search?.ToCacheKeySuffix() ?? "";
-            var emailCacheKey = request.Email.Trim().ToLowerInvariant();
+            var emailCacheKey = requestedEmail.ToLowerInvariant();
             var baseCacheKey =
-                $"Applications_ForUser_{CacheKeyHelper.GenerateHashedCacheKey(emailCacheKey)}_t{request.TemplateId}_{searchKey}_p{request.PageNumber}_ps{request.PageSize}";
+                $"Applications_ForUser_{CacheKeyHelper.GenerateHashedCacheKey(emailCacheKey)}_t{request.TemplateId}_{searchKey}_p{request.PageNumber}_ps{request.PageSize}_adm{(isAdmin ? 1 : 0)}";
             var cacheKey = TenantCacheKeyHelper.CreateTenantScopedKey(tenantContextAccessor, baseCacheKey);
             var methodName = nameof(GetApplicationsForUserQueryHandler);
 
@@ -54,6 +65,12 @@ public sealed class GetApplicationsForUserQueryHandler(
                 cacheKey,
                 async () =>
                 {
+                    if (!isAdmin && request.Search?.Status == ApplicationStatus.Deleted)
+                    {
+                        return Result<PagedResult<ApplicationDto>>.Success(
+                            ApplicationListingQueryBuilder.EmptyPagedResult(request.PageNumber, request.PageSize));
+                    }
+
                     var dbUser = await new GetUserByEmailQueryObject(request.Email)
                         .Apply(userRepo.Query().AsNoTracking())
                         .FirstOrDefaultAsync(cancellationToken);
@@ -115,7 +132,10 @@ public sealed class GetApplicationsForUserQueryHandler(
                         applicationIds,
                         templateIdsFilter);
 
-                    query = ApplicationListingQueryBuilder.ApplySearchFilters(query, request.Search, request.Search?.Status == ApplicationStatus.Deleted && !permissionCheckerService.IsAdmin());
+                    if (!isAdmin)
+                        query = ApplicationListingQueryBuilder.ExcludeDeleted(query);
+
+                    query = ApplicationListingQueryBuilder.ApplySearchFilters(query, request.Search);
 
                     var pagedResult = await ApplicationListingQueryBuilder.MapPagedResultAsync(
                         query,
@@ -141,5 +161,21 @@ public sealed class GetApplicationsForUserQueryHandler(
             logger.LogError(e, "Application listing failed for {Email}", request.Email);
             return Result<PagedResult<ApplicationDto>>.Failure(e.ToString());
         }
+    }
+
+    private bool CanAccessTargetUserApplications(string requestedEmail)
+    {
+        if (permissionCheckerService.CanReadAllApplications())
+            return true;
+
+        var principal = httpContextAccessor?.HttpContext?.User;
+        if (principal?.Identity?.IsAuthenticated != true)
+            return false;
+
+        var callerEmail = principal.FindFirstValue(ClaimTypes.Email)
+                          ?? principal.FindFirstValue("email");
+
+        return !string.IsNullOrWhiteSpace(callerEmail)
+               && string.Equals(callerEmail.Trim(), requestedEmail, StringComparison.OrdinalIgnoreCase);
     }
 }

@@ -70,6 +70,13 @@ public sealed class SubmitApplicationCommandHandler(
                 return Result<ApplicationDto>.NotFound("Application not found");
             }
 
+            if (application.Status == ApplicationStatus.Deleted || application.DeletedOn is not null)
+            {
+                return permissionCheckerService.IsAdmin()
+                    ? Result<ApplicationDto>.Conflict("Cannot submit a deleted application")
+                    : Result<ApplicationDto>.NotFound("Application not found");
+            }
+
             if (application.CreatedBy != dbUser.Id)
                 return Result<ApplicationDto>.Forbid("Only the user who created the application can submit it");
 

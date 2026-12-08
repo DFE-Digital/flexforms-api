@@ -3,6 +3,7 @@ using GovUK.Dfe.CoreLibs.Utilities.RateLimiting;
 using GovUK.Dfe.FlexForms.Application.Common.Attributes;
 using GovUK.Dfe.FlexForms.Application.Common.Exceptions;
 using GovUK.Dfe.FlexForms.Domain.Services;
+using GovUK.Dfe.FlexForms.Domain.Tenancy;
 using MediatR;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
@@ -41,7 +42,17 @@ namespace GovUK.Dfe.FlexForms.Application.Common.Behaviours
 
                 if (string.IsNullOrEmpty(principalId))
                     principalId = user?.FindFirstValue(ClaimTypes.Email);
-                
+
+                if (string.IsNullOrEmpty(principalId))
+                {
+                    var authProvider = user?.FindFirstValue(TenantAuthClaimTypes.AuthProvider);
+                    if (!string.IsNullOrEmpty(authProvider))
+                    {
+                        var tenantId = user?.FindFirstValue(TenantAuthClaimTypes.TenantId);
+                        principalId = string.IsNullOrEmpty(tenantId) ? authProvider : $"{tenantId}:{authProvider}";
+                    }
+                }
+
                 if (string.IsNullOrEmpty(principalId))
                     principalId = httpContext?.Connection.RemoteIpAddress?.ToString();
 

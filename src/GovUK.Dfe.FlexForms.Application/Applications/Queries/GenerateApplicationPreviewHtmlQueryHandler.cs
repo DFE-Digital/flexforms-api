@@ -52,6 +52,12 @@ public sealed class GenerateApplicationPreviewHtmlQueryHandler(
                 return Result<DownloadFileResult>.NotFound("Application not found");
             }
 
+            if ((application.Status == ApplicationStatus.Deleted || application.DeletedOn is not null)
+                && !permissionCheckerService.IsAdmin())
+            {
+                return Result<DownloadFileResult>.NotFound("Application not found");
+            }
+
             // Check if user has permission to read this application
             var canAccess = permissionCheckerService.HasPermission(
                 ResourceType.Application,

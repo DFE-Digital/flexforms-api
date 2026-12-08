@@ -32,7 +32,10 @@ Web form engine orchestrates pages then calls these APIs. Prism consumes revisio
 
 ## 6. Rules
 
-Single submit. Delete blocked if already deleted. Owner change preserves `LastModifiedOn` after submit. File-validation gate on submit.
+- Single submit (`Application.Submit` throws if already submitted or `Deleted`).
+- Post-submit immutability (**Verified**): `AddApplicationResponseCommandHandler`, `UploadFileCommandHandler`, `DeleteFileCommandHandler`, `AddContributorCommandHandler`, and `RemoveContributorCommandHandler` reject `Submitted` applications for non-admins with 409 Conflict (Admins may still edit `Submitted` applications).
+- Deleted applications (**Verified**): blocked from mutation/submit (`Application.Submit`, `AppendResponseVersionAsync`, and all mutation handlers reject `Deleted` — 409 for Admin, 404 for non-Admin). Hidden from non-admins across listings (`GetApplicationsForUser*`, `GetApplicationsByTemplate`, using `_adm0`/`_adm1` cache keys and `ApplicationListingQueryBuilder.ExcludeDeleted`) and single-application endpoints (preview HTML, contributors, file list/download, file-validation gate → 404).
+- Delete blocked if already deleted. Owner change preserves `LastModifiedOn` after submit. File-validation gate on submit.
 
 ## 7. Edge cases
 

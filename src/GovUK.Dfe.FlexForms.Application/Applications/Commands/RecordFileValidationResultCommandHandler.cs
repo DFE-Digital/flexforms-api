@@ -2,6 +2,7 @@ using GovUK.Dfe.CoreLibs.Contracts.ExternalApplications.Enums;
 using GovUK.Dfe.CoreLibs.Contracts.ExternalApplications.Models.Response;
 using GovUK.Dfe.FlexForms.Application.Applications.Mapping;
 using GovUK.Dfe.FlexForms.Application.Applications.QueryObjects;
+using GovUK.Dfe.FlexForms.Application.Services;
 using GovUK.Dfe.FlexForms.Domain.Interfaces;
 using GovUK.Dfe.FlexForms.Domain.Interfaces.Repositories;
 using GovUK.Dfe.FlexForms.Domain.Services;
@@ -16,6 +17,7 @@ namespace GovUK.Dfe.FlexForms.Application.Applications.Commands;
 public sealed class RecordFileValidationResultCommandHandler(
     IEaRepository<File> fileRepository,
     IPermissionCheckerService permissionCheckerService,
+    ITenantPermissionFilter tenantPermissionFilter,
     IUnitOfWork unitOfWork,
     ILogger<RecordFileValidationResultCommandHandler> logger)
     : IRequestHandler<RecordFileValidationResultCommand, Result<UploadDto>>
@@ -36,6 +38,16 @@ public sealed class RecordFileValidationResultCommandHandler(
         var application = file.Application;
         if (application is null)
             return Result<UploadDto>.NotFound("Application not found");
+
+        if (!await tenantPermissionFilter.ApplicationBelongsToCurrentTenantAsync(
+                application.Id!.Value,
+                cancellationToken))
+        {
+            return Result<UploadDto>.NotFound("File not found");
+        }
+
+        if (application.Status == ApplicationStatus.Deleted || application.DeletedOn is not null)
+            return Result<UploadDto>.Conflict("Cannot record validation for a deleted application");
 
         if (application.Status == ApplicationStatus.Submitted)
             return Result<UploadDto>.Conflict("Cannot record validation for a submitted application");

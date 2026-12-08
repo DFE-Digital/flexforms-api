@@ -80,6 +80,19 @@ public class DeleteFileCommandHandler(
                 return Result<bool>.NotFound("Application not found");
             }
 
+            var isAdmin = permissionCheckerService.IsAdmin();
+            if (application.Status == ApplicationStatus.Deleted || application.DeletedOn is not null)
+            {
+                return isAdmin
+                    ? Result<bool>.Conflict("Cannot delete files from a deleted application")
+                    : Result<bool>.NotFound("Application not found");
+            }
+
+            if (application.Status == ApplicationStatus.Submitted && !isAdmin)
+            {
+                return Result<bool>.Conflict("Cannot delete files from a submitted application");
+            }
+
             var upload = await new GetFileByIdQueryObject(new FileId(request.FileId))
                 .Apply(fileRepository.Query())
                 .FirstOrDefaultAsync(cancellationToken);
