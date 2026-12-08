@@ -46,6 +46,14 @@ public class ExternalApplicationsContext : DbContext
     public DbSet<CustomApplicationStatus> CustomApplicationStatuses { get; set; } = null!;
     public DbSet<TenantAccessAudit> TenantAccessAudits { get; set; } = null!;
 
+    private DomainEventDispatcherInterceptor? _domainEventInterceptor;
+
+    public Task DispatchDeferredDomainEventsAsync(CancellationToken cancellationToken = default) =>
+        _domainEventInterceptor?.DispatchDeferredAsync(this, cancellationToken) ?? Task.CompletedTask;
+
+    public void ClearDeferredDomainEvents() =>
+        _domainEventInterceptor?.ClearDeferred();
+
     protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
     {
         if (!optionsBuilder.IsConfigured)
@@ -58,7 +66,8 @@ public class ExternalApplicationsContext : DbContext
         if (mediator != null)
         {
             var logger = _serviceProvider?.GetService<ILogger<DomainEventDispatcherInterceptor>>();
-            optionsBuilder.AddInterceptors(new DomainEventDispatcherInterceptor(mediator, logger));
+            _domainEventInterceptor = new DomainEventDispatcherInterceptor(mediator, logger);
+            optionsBuilder.AddInterceptors(_domainEventInterceptor);
         }
     }
 

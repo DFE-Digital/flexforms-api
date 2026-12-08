@@ -1,13 +1,16 @@
 using GovUK.Dfe.CoreLibs.Contracts.ExternalApplications.Enums;
+using GovUK.Dfe.FlexForms.Domain.Common;
 using GovUK.Dfe.FlexForms.Domain.Entities;
 using GovUK.Dfe.FlexForms.Domain.Interfaces.Repositories;
 using GovUK.Dfe.FlexForms.Domain.ValueObjects;
 using GovUK.Dfe.FlexForms.Infrastructure.Database;
 using GovUK.Dfe.FlexForms.Infrastructure.Repositories;
+using MediatR;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using NSubstitute;
 using Xunit;
 using ApplicationId = GovUK.Dfe.FlexForms.Domain.ValueObjects.ApplicationId;
 
@@ -229,12 +232,88 @@ public sealed class ApplicationRepositoryTests : IDisposable
         Assert.Equal(0, stored.SourceRevision);
     }
 
-    private ServiceProvider CreateServiceProvider()
+    [Fact]
+    public async Task ExecuteWhileMutableAsync_DefersDomainEventsUntilTransactionCommit()
     {
-        return new ServiceCollection()
+        var mediator = Substitute.For<IMediator>();
+        await using var sp = CreateServiceProvider(mediator);
+        var (applicationId, userId) = await SeedApplicationAsync(sp, ApplicationStatus.InProgress);
+        mediator.ClearReceivedCalls();
+
+        await using var scope = sp.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ExternalApplicationsContext>();
+        var repo = new ApplicationRepository(db);
+
+        var publishedInsideMutation = false;
+
+        var result = await repo.ExecuteWhileMutableAsync(
+            applicationId,
+            allowSubmittedOrDeleted: false,
+            async ct =>
+            {
+                var app = await db.Applications
+                    .Include(a => a.TemplateVersion)
+                    .SingleAsync(a => a.Id == applicationId, ct);
+                app.Submit(DateTime.UtcNow, userId, "user@example.com", "Test User");
+                await db.SaveChangesAsync(ct);
+
+                // Must still be deferred while tx has not committed.
+                publishedInsideMutation = mediator.ReceivedCalls().Any();
+                return true;
+            },
+            CancellationToken.None);
+
+        Assert.Equal(ApplicationLifecycleOutcome.Succeeded, result.Outcome);
+        Assert.False(publishedInsideMutation);
+        await mediator.Received(1).Publish(Arg.Any<IDomainEvent>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task ExecuteWhileMutableAsync_DiscardsDomainEventsWhenMutationThrowsAfterSaveChanges()
+    {
+        var mediator = Substitute.For<IMediator>();
+        await using var sp = CreateServiceProvider(mediator);
+        var (applicationId, userId) = await SeedApplicationAsync(sp, ApplicationStatus.InProgress);
+        mediator.ClearReceivedCalls();
+
+        await using var scope = sp.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ExternalApplicationsContext>();
+        var repo = new ApplicationRepository(db);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            repo.ExecuteWhileMutableAsync<bool>(
+                applicationId,
+                allowSubmittedOrDeleted: false,
+                async ct =>
+                {
+                    var app = await db.Applications
+                        .Include(a => a.TemplateVersion)
+                        .SingleAsync(a => a.Id == applicationId, ct);
+                    app.Submit(DateTime.UtcNow, userId, "user@example.com", "Test User");
+                    await db.SaveChangesAsync(ct);
+
+                    throw new InvalidOperationException("Simulated failure before commit");
+                },
+                CancellationToken.None));
+
+        await mediator.DidNotReceive().Publish(Arg.Any<IDomainEvent>(), Arg.Any<CancellationToken>());
+
+        await using var verifyScope = sp.CreateAsyncScope();
+        var verifyDb = verifyScope.ServiceProvider.GetRequiredService<ExternalApplicationsContext>();
+        var stored = await verifyDb.Applications.AsNoTracking().SingleAsync(a => a.Id == applicationId);
+        Assert.Equal(ApplicationStatus.InProgress, stored.Status);
+    }
+
+    private ServiceProvider CreateServiceProvider(IMediator? mediator = null)
+    {
+        var services = new ServiceCollection()
             .AddSingleton<IConfiguration>(new ConfigurationBuilder().Build())
-            .AddDbContext<ExternalApplicationsContext>(o => o.UseSqlite(_connection))
-            .BuildServiceProvider();
+            .AddDbContext<ExternalApplicationsContext>(o => o.UseSqlite(_connection));
+
+        if (mediator is not null)
+            services.AddSingleton(mediator);
+
+        return services.BuildServiceProvider();
     }
 
     private static async Task SeedSchemaOnlyAsync(ServiceProvider sp)
