@@ -108,6 +108,7 @@ public class DeleteFileCommandHandler(
                     allowSubmittedOrDeleted: isAdmin,
                     async ct =>
                     {
+                        await fileStorageService.DeleteAsync(storagePath, ct);
                         fileFactory.DeleteFile(upload);
                         await fileRepository.RemoveAsync(upload, ct);
                         await unitOfWork.CommitAsync(ct);
@@ -126,12 +127,11 @@ public class DeleteFileCommandHandler(
             }
             else
             {
+                await fileStorageService.DeleteAsync(storagePath, cancellationToken);
                 fileFactory.DeleteFile(upload);
                 await fileRepository.RemoveAsync(upload, cancellationToken);
                 await unitOfWork.CommitAsync(cancellationToken);
             }
-
-            await fileStorageService.DeleteAsync(storagePath, cancellationToken);
 
             return Result<bool>.Success(true);
         }

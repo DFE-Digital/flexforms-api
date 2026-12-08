@@ -28,7 +28,8 @@ public sealed class SubmitApplicationCommandHandler(
     IUserCacheInvalidator userCacheInvalidator,
     ITenantPermissionFilter tenantPermissionFilter,
     IProjectionEventPublisher projectionEventPublisher,
-    IUnitOfWork unitOfWork) : IRequestHandler<SubmitApplicationCommand, Result<ApplicationDto>>
+    IUnitOfWork unitOfWork,
+    IApplicationRepository? applicationLifecycleRepository = null) : IRequestHandler<SubmitApplicationCommand, Result<ApplicationDto>>
 {
     public async Task<Result<ApplicationDto>> Handle(
         SubmitApplicationCommand request,
@@ -58,64 +59,113 @@ public sealed class SubmitApplicationCommandHandler(
                 return Result<ApplicationDto>.Forbid("User does not have permission to submit this application");
 
             var applicationId = new ApplicationId(request.ApplicationId);
-            var application = await new GetApplicationByIdQueryObject(applicationId)
-                .Apply(applicationRepo.Query())
-                .FirstOrDefaultAsync(cancellationToken);
-
-            if (application is null)
-                return Result<ApplicationDto>.NotFound("Application not found");
-
             if (!await tenantPermissionFilter.ApplicationBelongsToCurrentTenantAsync(request.ApplicationId, cancellationToken))
             {
                 return Result<ApplicationDto>.NotFound("Application not found");
             }
 
-            if (application.Status == ApplicationStatus.Deleted || application.DeletedOn is not null)
+            async Task<Result<ApplicationDto>> SubmitLockedAsync(CancellationToken ct)
             {
-                return permissionCheckerService.IsAdmin()
-                    ? Result<ApplicationDto>.Conflict("Cannot submit a deleted application")
-                    : Result<ApplicationDto>.NotFound("Application not found");
+                var application = await new GetApplicationByIdQueryObject(applicationId)
+                    .Apply(applicationRepo.Query())
+                    .FirstOrDefaultAsync(ct);
+
+                if (application is null)
+                    return Result<ApplicationDto>.NotFound("Application not found");
+
+                if (application.Status == ApplicationStatus.Deleted || application.DeletedOn is not null)
+                {
+                    return permissionCheckerService.IsAdmin()
+                        ? Result<ApplicationDto>.Conflict("Cannot submit a deleted application")
+                        : Result<ApplicationDto>.NotFound("Application not found");
+                }
+
+                if (application.CreatedBy != dbUser.Id)
+                    return Result<ApplicationDto>.Forbid("Only the user who created the application can submit it");
+
+                if (application.Status == ApplicationStatus.Submitted)
+                    return Result<ApplicationDto>.Failure("Application has already been submitted");
+
+                var files = await new GetFilesByApplicationIdQueryObject(applicationId)
+                    .Apply(fileRepository.Query())
+                    .ToListAsync(ct);
+
+                var mode = fileValidationModeResolver.Resolve(application.TemplateVersion?.TemplateId.Value);
+                var gate = fileValidationPolicy.Evaluate(mode, files);
+                if (!gate.CanSubmit)
+                    return Result<ApplicationDto>.Validation(gate.ToErrorMessage());
+
+                var submittedResponseId = await applicationRepo.Query()
+                    .Where(a => a.Id == applicationId)
+                    .SelectMany(a => a.Responses)
+                    .OrderByDescending(r => r.CreatedAtRevision)
+                    .ThenByDescending(r => r.CreatedOn)
+                    .Select(r => r.Id)
+                    .FirstOrDefaultAsync(ct);
+
+                if (submittedResponseId is null)
+                    return Result<ApplicationDto>.Validation("Application has no response to submit");
+
+                var now = DateTime.UtcNow;
+                application.Submit(now, dbUser.Id!, dbUser.Email, dbUser.Name);
+
+                await projectionEventPublisher.PublishAsync(
+                    new ProjectionRequest(
+                        applicationId,
+                        ProjectionTransition.Submitted,
+                        application.SourceRevision,
+                        submittedResponseId,
+                        application.SubmittedRevision,
+                        application.TemplateVersion?.TemplateId,
+                        application.TemplateVersionId,
+                        now),
+                    ct);
+
+                await unitOfWork.CommitAsync(ct);
+
+                return Result<ApplicationDto>.Success(new ApplicationDto
+                {
+                    ApplicationId = application.Id!.Value,
+                    ApplicationReference = application.ApplicationReference,
+                    TemplateVersionId = application.TemplateVersionId.Value,
+                    TemplateName = application.TemplateVersion?.Template?.Name ?? string.Empty,
+                    Status = application.Status,
+                    DateCreated = application.CreatedOn,
+                    DateSubmitted = application.LastModifiedOn,
+                    LatestResponse = null,
+                    TemplateSchema = null
+                });
             }
 
-            if (application.CreatedBy != dbUser.Id)
-                return Result<ApplicationDto>.Forbid("Only the user who created the application can submit it");
-
-            var files = await new GetFilesByApplicationIdQueryObject(applicationId)
-                .Apply(fileRepository.Query())
-                .ToListAsync(cancellationToken);
-
-            var mode = fileValidationModeResolver.Resolve(application.TemplateVersion?.TemplateId.Value);
-            var gate = fileValidationPolicy.Evaluate(mode, files);
-            if (!gate.CanSubmit)
-                return Result<ApplicationDto>.Validation(gate.ToErrorMessage());
-
-            var now = DateTime.UtcNow;
-            application.Submit(now, dbUser.Id!, dbUser.Email, dbUser.Name);
-
-            var submittedResponseId = await applicationRepo.Query()
-                .Where(a => a.Id == applicationId)
-                .SelectMany(a => a.Responses)
-                .OrderByDescending(r => r.CreatedAtRevision)
-                .ThenByDescending(r => r.CreatedOn)
-                .Select(r => r.Id)
-                .FirstOrDefaultAsync(cancellationToken);
-
-            if (submittedResponseId is null)
-                return Result<ApplicationDto>.Validation("Application has no response to submit");
-
-            await projectionEventPublisher.PublishAsync(
-                new ProjectionRequest(
+            Result<ApplicationDto> submitResult;
+            var lifecycleRepo = applicationLifecycleRepository ?? applicationRepo as IApplicationRepository;
+            if (lifecycleRepo is not null)
+            {
+                // Acquires the same Application row lock used by UploadFile/DeleteFile/contributors so a
+                // pending file cannot be uploaded after the validation gate passes and before Submit commits.
+                var mutation = await lifecycleRepo.ExecuteWhileMutableAsync(
                     applicationId,
-                    ProjectionTransition.Submitted,
-                    application.SourceRevision,
-                    submittedResponseId,
-                    application.SubmittedRevision,
-                    application.TemplateVersion?.TemplateId,
-                    application.TemplateVersionId,
-                    now),
-                cancellationToken);
+                    allowSubmittedOrDeleted: false,
+                    SubmitLockedAsync,
+                    cancellationToken);
 
-            await unitOfWork.CommitAsync(cancellationToken);
+                submitResult = mutation.Outcome switch
+                {
+                    ApplicationLifecycleOutcome.Succeeded => mutation.Value!,
+                    ApplicationLifecycleOutcome.SubmittedNotAllowed => Result<ApplicationDto>.Failure("Application has already been submitted"),
+                    ApplicationLifecycleOutcome.Deleted => permissionCheckerService.IsAdmin()
+                        ? Result<ApplicationDto>.Conflict("Cannot submit a deleted application")
+                        : Result<ApplicationDto>.NotFound("Application not found"),
+                    _ => Result<ApplicationDto>.NotFound("Application not found")
+                };
+            }
+            else
+            {
+                submitResult = await SubmitLockedAsync(cancellationToken);
+            }
+
+            if (!submitResult.IsSuccess)
+                return submitResult;
 
             await userCacheInvalidator.InvalidateForUserAsync(
                 dbUser.Email,
@@ -123,18 +173,7 @@ public sealed class SubmitApplicationCommandHandler(
                 dbUser.Id!,
                 cancellationToken);
 
-            return Result<ApplicationDto>.Success(new ApplicationDto
-            {
-                ApplicationId = application.Id!.Value,
-                ApplicationReference = application.ApplicationReference,
-                TemplateVersionId = application.TemplateVersionId.Value,
-                TemplateName = application.TemplateVersion?.Template?.Name ?? string.Empty,
-                Status = application.Status,
-                DateCreated = application.CreatedOn,
-                DateSubmitted = application.LastModifiedOn,
-                LatestResponse = null,
-                TemplateSchema = null
-            });
+            return submitResult;
         }
         catch (Exception e)
         {
