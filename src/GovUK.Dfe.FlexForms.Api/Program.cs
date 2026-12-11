@@ -52,7 +52,8 @@ namespace GovUK.Dfe.FlexForms.Api
                     .MinimumLevel.Override("Microsoft.EntityFrameworkCore.Database.Command", LogEventLevel.Warning)
                     .MinimumLevel.Override("Microsoft.AspNetCore.DataProtection", LogEventLevel.Warning)
                     .Enrich.FromLogContext()
-                    .WriteTo.Console(new GovUK.Dfe.FlexForms.Api.Telemetry.PiiMaskingTextFormatter());
+                    .WriteTo.Console(GovUK.Dfe.FlexForms.Api.Telemetry.PiiMaskingTextFormatter.Create(
+                        context.Configuration, context.HostingEnvironment));
             });
 
             builder.Services.AddControllers(opts =>
@@ -255,6 +256,8 @@ namespace GovUK.Dfe.FlexForms.Api
                     opt.ConnectionString = appInsightsCnnStr;
                 });
                 builder.Services.AddApplicationInsightsTelemetryProcessor<GovUK.Dfe.FlexForms.Api.Telemetry.ClientAbortedRequestTelemetryProcessor>();
+                // Last processor: replaces SDK adaptive sampling so failures and anything with an ErrorId are never sampled out.
+                ErrorPreservingSamplingTelemetryProcessor.Register(builder.Services, builder.Configuration);
             }
             
             // Disable the App Insights ILogger provider completely
@@ -284,7 +287,8 @@ namespace GovUK.Dfe.FlexForms.Api
                     .MinimumLevel.Override("Microsoft.EntityFrameworkCore.Database.Command", LogEventLevel.Warning)
                     .MinimumLevel.Override("Microsoft.AspNetCore.DataProtection", LogEventLevel.Warning)
                     .Enrich.FromLogContext()
-                    .WriteTo.Console(new GovUK.Dfe.FlexForms.Api.Telemetry.PiiMaskingTextFormatter())
+                    .WriteTo.Console(GovUK.Dfe.FlexForms.Api.Telemetry.PiiMaskingTextFormatter.Create(
+                        builder.Configuration, builder.Environment))
                     .WriteTo.ApplicationInsights(
                         telemetryConfig,
                         new GovUK.Dfe.FlexForms.Api.Telemetry.ExceptionTrackingTelemetryConverter())
