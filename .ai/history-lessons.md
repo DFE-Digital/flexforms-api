@@ -42,6 +42,12 @@ Lessons from past engineering work on FlexForms (incidents, design reviews, prod
 | Template Manager requires an acknowledgement before save (reporting impact). | **Verified** on Web. |
 | FeatureManagement for Template Studio is Target **`Web`**. | **Verified**. |
 
+## Support tracing
+
+| Lesson | Status |
+|--------|--------|
+| A gateway WAF block on file uploads (filename characters) reached Web as an HTML 403 from the API's address. The generated client could not parse it, so Web reported a permissions problem and support spent hours searching. Since then the 6-digit `ErrorId` is shown to users for every error, the API's id is reused when it has one, failures are never sampled, and console logs are JSON. Web logs the gateway's response headers and an excerpt of its body. Runbook in flexforms-web `docs/application-insights-reporting.md`. | **Verified** in both repos. |
+
 ## Delivery
 
 | Lesson | Status |
