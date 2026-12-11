@@ -14,6 +14,8 @@ After editing TenantSettings in SQL: `POST /v1/admin/tenants/refresh` (Admin/Sup
 
 `TenantConfigSource=AppSettings` + `OptionsTenantConfigurationProvider` for tests/codegen.
 
+Console logs are one-line text in Development and compact JSON everywhere else (`PiiMaskingTextFormatter.Create`). Set `Logging:Console:Format` to `json` or `text` to override, for example to read JSON locally the way Azure stores it.
+
 ## Migrations
 
 ```bash
