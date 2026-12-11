@@ -256,7 +256,8 @@ namespace GovUK.Dfe.FlexForms.Api
                     opt.ConnectionString = appInsightsCnnStr;
                 });
                 builder.Services.AddApplicationInsightsTelemetryProcessor<GovUK.Dfe.FlexForms.Api.Telemetry.ClientAbortedRequestTelemetryProcessor>();
-                // Last processor: replaces SDK adaptive sampling so failures and anything with an ErrorId are never sampled out.
+                // Replaces SDK adaptive sampling so failures and anything with an ErrorId are never sampled out. Appended
+                // after the SDK's metrics and Live Metrics processors (not with AddApplicationInsightsTelemetryProcessor).
                 ErrorPreservingSamplingTelemetryProcessor.Register(builder.Services, builder.Configuration);
             }
             
