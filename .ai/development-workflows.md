@@ -97,4 +97,6 @@ To build against a CoreLibs Contracts version that is not yet on nuget.org, `dot
 
 Trunk-based: `docs/release-process.md`. Do not rebuild production images. Backport labelled fixes onto `release/x.y`.
 
+Release notes to Teams (**Verified** in `.github/workflows/release.yml` and `.github/scripts/Send-ReleaseNotification.ps1`): after `release.yml` creates a GitHub release, or re-marks an existing production release as **Latest**, it posts the release notes as an Adaptive Card to the `TEAMS_RELEASE_WEBHOOK_URL` repository secret, which `deploy.yml` passes to the reusable workflow. An environment secret won't work, because the release job has no `environment`. Events: `cut` (rc.1), `update` (rc.N), `production` and `redeploy`. Nothing is posted when the rc already exists for the commit, or when the secret is unset. The step has `continue-on-error` and `timeout-minutes: 2`, so Teams can neither fail nor hold the deploy run; a held run would keep `deploy.yml`'s concurrency group and queue the next push to the release branch. Notes are capped at 25 items and 20 KB of serialized UTF-8 JSON, because Teams rejects messages over about 28 KB.
+
 Coupled go-lives: promote this API first. Web's production deploy can set `required_api_release` to this repo's production tag and will wait until that GitHub release is **Latest** before rolling Web.
