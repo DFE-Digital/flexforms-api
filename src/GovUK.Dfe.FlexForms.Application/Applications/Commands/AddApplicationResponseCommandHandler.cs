@@ -57,30 +57,14 @@ public sealed class AddApplicationResponseCommandHandler(
             }
 
             var applicationId = new ApplicationId(request.ApplicationId);
-            var appState = await applicationRepository.Query()
-                .AsNoTracking()
-                .Where(a => a.Id == applicationId)
-                .Select(a => new { a.Status, a.DeletedOn })
-                .FirstOrDefaultAsync(cancellationToken);
-
-            if (appState is null)
-                return Result<ApplicationResponseDto>.NotFound("Application not found");
-
             var isAdmin = permissionCheckerService.IsAdmin();
-            if (!isAdmin && (appState.Status == ApplicationStatus.Deleted || appState.DeletedOn is not null))
-            {
-                return Result<ApplicationResponseDto>.NotFound("Application not found");
-            }
-
-            if (appState.Status == ApplicationStatus.Submitted && !isAdmin)
-            {
-                return Result<ApplicationResponseDto>.Conflict("Cannot modify a submitted application");
-            }
 
             var decodedResponseBody = System.Text.Encoding.UTF8.GetString(System.Convert.FromBase64String(request.ResponseBody));
 
             var append = responseAppender.Create(applicationId, decodedResponseBody, dbUser.Id!);
 
+            // AppendResponseVersionAsync enforces NotFound, Deleted, and Submitted immutability atomically
+            // on the write-locked row, avoiding a separate pre-check SELECT against Applications.
             var persisted = await applicationRepository.AppendResponseVersionAsync(
                 applicationId,
                 append.Response,
@@ -114,7 +98,8 @@ public sealed class AddApplicationResponseCommandHandler(
             await userCacheInvalidator.InvalidateApplicationListingsForUserAsync(
                 dbUser.Email,
                 dbUser.ExternalProviderId,
-                cancellationToken);
+                cancellationToken,
+                persisted.TemplateId?.Value);
 
             var applicationReference = persisted.ApplicationReference!;
             var newResponse = persisted.Response!;

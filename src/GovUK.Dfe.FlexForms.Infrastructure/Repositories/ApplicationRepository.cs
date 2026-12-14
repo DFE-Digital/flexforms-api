@@ -57,6 +57,7 @@ public sealed class ApplicationRepository(ExternalApplicationsContext dbContext)
         bool allowSubmittedOrDeleted = false)
     {
         string applicationReference;
+        TemplateId? templateId;
         await using (var tx = await DbContext.Database.BeginTransactionAsync(cancellationToken))
         {
             try
@@ -115,6 +116,7 @@ public sealed class ApplicationRepository(ExternalApplicationsContext dbContext)
                     .SingleAsync(cancellationToken);
 
                 applicationReference = application.ApplicationReference;
+                templateId = application.TemplateId;
                 response.AssignCreatedAtRevision(application.SourceRevision);
                 DbContext.ApplicationResponses.Add(response);
 
@@ -145,7 +147,8 @@ public sealed class ApplicationRepository(ExternalApplicationsContext dbContext)
         return new AppendResponseResult(
             AppendResponseOutcome.Appended,
             applicationReference,
-            response);
+            response,
+            templateId);
     }
 
     public async Task<ApplicationLifecycleMutationResult<T>> ExecuteWhileMutableAsync<T>(

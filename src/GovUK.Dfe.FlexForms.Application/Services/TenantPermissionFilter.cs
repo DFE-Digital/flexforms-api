@@ -91,23 +91,70 @@ public sealed class TenantPermissionFilter(
             return false;
         }
 
-        if (ownership.OwnerTenantId is not null && ownership.OwnerTenantId.Value != currentTenantId)
+        return EvaluateApplicationOwnership(
+            applicationId,
+            ownership.TemplateId.Value,
+            ownership.OwnerTenantId,
+            currentTenantId.Value,
+            tenantTemplateIds);
+    }
+
+    /// <inheritdoc />
+    public async Task<bool> ApplicationBelongsToCurrentTenantAsync(
+        Guid applicationId,
+        Guid templateId,
+        Guid? ownerTenantId,
+        CancellationToken cancellationToken = default)
+    {
+        var currentTenantId = tenantContextAccessor.CurrentTenant?.Id;
+        if (currentTenantId is null || applicationId == Guid.Empty || templateId == Guid.Empty)
+            return false;
+
+        var tenantTemplateIds = (await tenantTemplateCatalogue.GetTemplateIdsAsync(cancellationToken))
+            .Select(id => id.Value)
+            .ToHashSet();
+
+        if (tenantTemplateIds.Count == 0)
+        {
+            logger.LogWarning(
+                "Denying application {ApplicationId}: tenant {TenantId} catalogue is empty.",
+                applicationId,
+                currentTenantId);
+            return false;
+        }
+
+        return EvaluateApplicationOwnership(
+            applicationId,
+            templateId,
+            ownerTenantId,
+            currentTenantId.Value,
+            tenantTemplateIds);
+    }
+
+    private bool EvaluateApplicationOwnership(
+        Guid applicationId,
+        Guid templateId,
+        Guid? ownerTenantId,
+        Guid currentTenantId,
+        HashSet<Guid> tenantTemplateIds)
+    {
+        if (ownerTenantId is not null && ownerTenantId.Value != currentTenantId)
         {
             logger.LogWarning(
                 "Denying application {ApplicationId}: template {TemplateId} is owned by another tenant ({OwnerTenantId}).",
                 applicationId,
-                ownership.TemplateId,
-                ownership.OwnerTenantId);
+                templateId,
+                ownerTenantId);
             return false;
         }
 
-        var belongs = tenantTemplateIds.Contains(ownership.TemplateId.Value);
+        var belongs = tenantTemplateIds.Contains(templateId);
         if (!belongs)
         {
             logger.LogWarning(
                 "Denying application {ApplicationId}: template {TemplateId} is not in tenant {TenantId} catalogue.",
                 applicationId,
-                ownership.TemplateId,
+                templateId,
                 currentTenantId);
         }
 

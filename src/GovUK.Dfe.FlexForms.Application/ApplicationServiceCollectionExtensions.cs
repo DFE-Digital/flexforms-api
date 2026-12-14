@@ -121,7 +121,9 @@ namespace Microsoft.Extensions.DependencyInjection
             services.AddScoped<IEmailPlaceholderMappingProvider, EmailPlaceholderMappingProvider>();
             services.AddScoped<IEmailPersonalisationBuilder, EmailPersonalisationBuilder>();
 
-            services.AddScoped<ITenantTemplateCatalogue, TenantTemplateCatalogue>();
+            services.AddScoped<TenantTemplateCatalogue>();
+            services.AddScoped<ITenantTemplateCatalogue, CachedTenantTemplateCatalogue>();
+            services.AddScoped<ITenantTemplateCatalogueCacheInvalidator, TenantTemplateCatalogueCacheInvalidator>();
             services.AddScoped<ITenantTemplateResolver, TenantTemplateResolver>();
             services.AddScoped<ITenantPermissionFilter, TenantPermissionFilter>();
             services.AddScoped<IUserAccessibleTemplateService, UserAccessibleTemplateService>();

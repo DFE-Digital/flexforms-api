@@ -381,10 +381,12 @@ public class ExternalApplicationsContext : DbContext
             .HasColumnName("Name")
             .HasMaxLength(100)
             .IsRequired();
-        b.Property(e => e.Email)
+        var emailProperty = b.Property(e => e.Email)
             .HasColumnName("Email")
             .HasMaxLength(256)
             .IsRequired();
+        if (!useTemporal)
+            emailProperty.UseCollation("NOCASE");
         b.Property(e => e.CreatedOn)
             .HasColumnName("CreatedOn")
             .HasDefaultValueSql("GETDATE()")

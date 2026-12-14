@@ -4,7 +4,7 @@ using GovUK.Dfe.CoreLibs.Contracts.ExternalApplications.Enums;
 using GovUK.Dfe.CoreLibs.Contracts.ExternalApplications.Models.Response;
 using GovUK.Dfe.FlexForms.Application.Common;
 using GovUK.Dfe.FlexForms.Application.Services;
-using GovUK.Dfe.FlexForms.Application.Users.QueryObjects;
+using GovUK.Dfe.FlexForms.Application.Templates.QueryObjects;
 using GovUK.Dfe.FlexForms.Domain.Entities;
 using GovUK.Dfe.FlexForms.Domain.Interfaces.Repositories;
 using GovUK.Dfe.FlexForms.Domain.Services;
@@ -22,14 +22,18 @@ public sealed record GetLatestTemplateSchemaQuery(Guid TemplateId)
 
 public sealed class GetLatestTemplateSchemaQueryHandler(
     IHttpContextAccessor httpContextAccessor,
-    IEaRepository<User> userRepo,
+    IEaRepository<TemplateVersion> versionRepo,
     IPermissionCheckerService permissionCheckerService,
     ITenantTemplateResolver tenantTemplateResolver,
     ICacheService<IRedisCacheType> cacheService,
-    ITenantContextAccessor tenantContextAccessor,
-    ISender mediator)
+    ITenantContextAccessor tenantContextAccessor)
     : IRequestHandler<GetLatestTemplateSchemaQuery, Result<TemplateSchemaDto>>
 {
+    internal static string BuildCacheKey(ITenantContextAccessor tenantContextAccessor, Guid templateId) =>
+        TenantCacheKeyHelper.CreateTenantScopedKey(
+            tenantContextAccessor,
+            $"TemplateSchema_Latest_{CacheKeyHelper.GenerateHashedCacheKey(templateId.ToString())}");
+
     public async Task<Result<TemplateSchemaDto>> Handle(
         GetLatestTemplateSchemaQuery request,
         CancellationToken cancellationToken)
@@ -48,42 +52,41 @@ public sealed class GetLatestTemplateSchemaQueryHandler(
             if (string.IsNullOrEmpty(principalId))
                 return Result<TemplateSchemaDto>.Forbid("No user identifier");
 
-            if (!await tenantTemplateResolver.IsTemplateInCurrentTenantAsync(
-                    new TemplateId(request.TemplateId), cancellationToken))
+            var templateId = new TemplateId(request.TemplateId);
+            if (!await tenantTemplateResolver.IsTemplateInCurrentTenantAsync(templateId, cancellationToken))
             {
                 return Result<TemplateSchemaDto>.Forbid("Template does not belong to the current tenant");
             }
 
-            var baseCacheKey = $"TemplateSchema_PrincipalId_{CacheKeyHelper.GenerateHashedCacheKey(request.TemplateId.ToString())}_{principalId}";
-            var cacheKey = TenantCacheKeyHelper.CreateTenantScopedKey(tenantContextAccessor, baseCacheKey);
+            if (!permissionCheckerService.HasPermission(
+                    ResourceType.Template,
+                    request.TemplateId.ToString(),
+                    AccessType.Read))
+            {
+                return Result<TemplateSchemaDto>.Forbid("User does not have permission to read this template");
+            }
+
+            var cacheKey = BuildCacheKey(tenantContextAccessor, request.TemplateId);
             var methodName = nameof(GetLatestTemplateSchemaQueryHandler);
 
             return await cacheService.GetOrAddAsync(
                 cacheKey,
                 async () =>
                 {
-                    User? dbUser;
-                    if (principalId.Contains('@'))
+                    var latest = await new GetLatestTemplateVersionForTemplateQueryObject(templateId)
+                        .Apply(versionRepo.Query().AsNoTracking())
+                        .FirstOrDefaultAsync(cancellationToken);
+
+                    if (latest is null)
+                        return Result<TemplateSchemaDto>.NotFound("Template version not found");
+
+                    return Result<TemplateSchemaDto>.Success(new TemplateSchemaDto
                     {
-                        dbUser = await (new GetUserByEmailQueryObject(principalId))
-                            .Apply(userRepo.Query().AsNoTracking())
-                            .FirstOrDefaultAsync(cancellationToken);
-                    }
-                    else
-                    {
-                        dbUser = await (new GetUserByExternalProviderIdQueryObject(principalId))
-                            .Apply(userRepo.Query().AsNoTracking())
-                            .FirstOrDefaultAsync(cancellationToken);
-                    }
-
-                    var canAccess = permissionCheckerService.HasPermission(ResourceType.Template, request.TemplateId.ToString(), AccessType.Read);
-
-                    if (!canAccess)
-                        return Result<TemplateSchemaDto>.Forbid("User does not have permission to read this template");
-
-                    return await mediator.Send(
-                        new GetLatestTemplateSchemaByUserIdQuery(request.TemplateId, dbUser.Id!),
-                        cancellationToken);
+                        VersionNumber = latest.VersionNumber,
+                        JsonSchema = latest.JsonSchema,
+                        TemplateId = latest.TemplateId.Value,
+                        TemplateVersionId = latest.Id!.Value
+                    });
                 },
                 methodName);
         }

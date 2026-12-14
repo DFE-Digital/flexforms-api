@@ -40,7 +40,8 @@ public sealed class CreateTemplateCommandHandler(
     IUserFactory userFactory,
     IUserCacheInvalidator userCacheInvalidator,
     IProjectionEventPublisher projectionEventPublisher,
-    IUnitOfWork unitOfWork)
+    IUnitOfWork unitOfWork,
+    ITenantTemplateCatalogueCacheInvalidator? tenantTemplateCatalogueCacheInvalidator = null)
     : IRequestHandler<CreateTemplateCommand, Result<TemplateDto>>
 {
     public async Task<Result<TemplateDto>> Handle(
@@ -144,6 +145,7 @@ public sealed class CreateTemplateCommandHandler(
                 dbUser.Id!);
 
             await unitOfWork.CommitAsync(cancellationToken);
+            tenantTemplateCatalogueCacheInvalidator?.InvalidateForCurrentTenant();
             await userCacheInvalidator.InvalidateForUserAsync(
                 dbUser.Email,
                 dbUser.ExternalProviderId,

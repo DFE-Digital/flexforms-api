@@ -1,4 +1,6 @@
 using System.Security.Claims;
+using GovUK.Dfe.CoreLibs.Caching.Helpers;
+using GovUK.Dfe.CoreLibs.Caching.Interfaces;
 using GovUK.Dfe.CoreLibs.Contracts.ExternalApplications.Enums;
 using GovUK.Dfe.CoreLibs.Contracts.ExternalApplications.Models.Response;
 using GovUK.Dfe.FlexForms.Application.Common;
@@ -8,6 +10,7 @@ using GovUK.Dfe.FlexForms.Application.Users.QueryObjects;
 using GovUK.Dfe.FlexForms.Domain.Entities;
 using GovUK.Dfe.FlexForms.Domain.Interfaces.Repositories;
 using GovUK.Dfe.FlexForms.Domain.Services;
+using GovUK.Dfe.FlexForms.Domain.Tenancy;
 using GovUK.Dfe.FlexForms.Domain.ValueObjects;
 using MediatR;
 using Microsoft.AspNetCore.Http;
@@ -23,7 +26,9 @@ public sealed class GetTemplateSchemaByVersionQueryHandler(
     IEaRepository<User> userRepo,
     IEaRepository<TemplateVersion> versionRepo,
     IPermissionCheckerService permissionCheckerService,
-    ITenantTemplateResolver tenantTemplateResolver)
+    ITenantTemplateResolver tenantTemplateResolver,
+    ICacheService<IRedisCacheType>? cacheService = null,
+    ITenantContextAccessor? tenantContextAccessor = null)
     : IRequestHandler<GetTemplateSchemaByVersionQuery, Result<TemplateSchemaDto>>
 {
     public async Task<Result<TemplateSchemaDto>> Handle(
@@ -50,22 +55,16 @@ public sealed class GetTemplateSchemaByVersionQueryHandler(
             if (!await tenantTemplateResolver.IsTemplateInCurrentTenantAsync(templateId, cancellationToken))
                 return Result<TemplateSchemaDto>.Forbid("Template does not belong to the current tenant");
 
-            if (principalId.Contains('@'))
-            {
-                var dbUser = await new GetUserByEmailQueryObject(principalId)
+            var userExists = principalId.Contains('@')
+                ? await new GetUserByEmailQueryObject(principalId, includeRole: false)
                     .Apply(userRepo.Query().AsNoTracking())
-                    .FirstOrDefaultAsync(cancellationToken);
-                if (dbUser is null)
-                    return Result<TemplateSchemaDto>.NotFound("User not found");
-            }
-            else
-            {
-                var dbUser = await new GetUserByExternalProviderIdQueryObject(principalId)
+                    .AnyAsync(cancellationToken)
+                : await new GetUserByExternalProviderIdQueryObject(principalId)
                     .Apply(userRepo.Query().AsNoTracking())
-                    .FirstOrDefaultAsync(cancellationToken);
-                if (dbUser is null)
-                    return Result<TemplateSchemaDto>.NotFound("User not found");
-            }
+                    .AnyAsync(cancellationToken);
+
+            if (!userExists)
+                return Result<TemplateSchemaDto>.NotFound("User not found");
 
             if (!permissionCheckerService.HasPermission(
                     ResourceType.Template,
@@ -75,24 +74,47 @@ public sealed class GetTemplateSchemaByVersionQueryHandler(
                 return Result<TemplateSchemaDto>.Forbid("User does not have permission to read this template");
             }
 
-            var version = await new GetTemplateVersionByNumberQueryObject(templateId, request.VersionNumber.Trim())
-                .Apply(versionRepo.Query().AsNoTracking())
-                .FirstOrDefaultAsync(cancellationToken);
+            var trimmedVersion = request.VersionNumber.Trim();
 
-            if (version is null)
-                return Result<TemplateSchemaDto>.NotFound("Template version not found");
+            Task<Result<TemplateSchemaDto>> FetchVersionAsync() =>
+                LoadVersionAsync(templateId, trimmedVersion, cancellationToken);
 
-            return Result<TemplateSchemaDto>.Success(new TemplateSchemaDto
-            {
-                TemplateId = version.TemplateId.Value,
-                TemplateVersionId = version.Id!.Value,
-                VersionNumber = version.VersionNumber,
-                JsonSchema = version.JsonSchema
-            });
+            if (cacheService is null || tenantContextAccessor?.CurrentTenant is null)
+                return await FetchVersionAsync();
+
+            var cacheKey = TenantCacheKeyHelper.CreateTenantScopedKey(
+                tenantContextAccessor,
+                $"TemplateSchema_Version_{CacheKeyHelper.GenerateHashedCacheKey($"{request.TemplateId}:{trimmedVersion}")}");
+
+            return await cacheService.GetOrAddAsync(
+                cacheKey,
+                FetchVersionAsync,
+                nameof(GetTemplateSchemaByVersionQueryHandler));
         }
         catch (Exception ex)
         {
             return Result<TemplateSchemaDto>.Failure(ex.ToString());
         }
+    }
+
+    private async Task<Result<TemplateSchemaDto>> LoadVersionAsync(
+        TemplateId templateId,
+        string versionNumber,
+        CancellationToken cancellationToken)
+    {
+        var version = await new GetTemplateVersionByNumberQueryObject(templateId, versionNumber)
+            .Apply(versionRepo.Query().AsNoTracking())
+            .FirstOrDefaultAsync(cancellationToken);
+
+        if (version is null)
+            return Result<TemplateSchemaDto>.NotFound("Template version not found");
+
+        return Result<TemplateSchemaDto>.Success(new TemplateSchemaDto
+        {
+            TemplateId = version.TemplateId.Value,
+            TemplateVersionId = version.Id!.Value,
+            VersionNumber = version.VersionNumber,
+            JsonSchema = version.JsonSchema
+        });
     }
 }

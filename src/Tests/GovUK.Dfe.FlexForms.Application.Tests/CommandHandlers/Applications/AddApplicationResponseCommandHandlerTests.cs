@@ -333,7 +333,15 @@ public class AddApplicationResponseCommandHandlerTests
         var user = new User(new UserId(Guid.NewGuid()), new RoleId(Guid.NewGuid()), "Test User", "test@example.com", DateTime.UtcNow, null, null, null);
         permissionCheckerService.HasPermission(ResourceType.Application, command.ApplicationId.ToString(), AccessType.Write).Returns(true);
         permissionCheckerService.IsAdmin().Returns(false);
-        SetupApplications(applicationRepository, CreateApplication(command.ApplicationId, user.Id!, ApplicationStatus.Submitted));
+
+        var appDomainId = new ApplicationId(command.ApplicationId);
+        var now = DateTime.UtcNow;
+        var newResponse = new ApplicationResponse(new ResponseId(Guid.NewGuid()), appDomainId, responseBody, now, user.Id!);
+        var domainEvent = new GovUK.Dfe.FlexForms.Domain.Events.ApplicationResponseAddedEvent(appDomainId, newResponse.Id!, user.Id!, now);
+        responseAppender.Create(appDomainId, responseBody, user.Id!, Arg.Any<DateTime?>())
+            .Returns(new ApplicationResponseAppendResult(now, newResponse, domainEvent));
+        applicationRepository.AppendResponseVersionAsync(appDomainId, newResponse, now, user.Id!, Arg.Any<CancellationToken>(), Arg.Any<Func<ResponseVersionAppended, CancellationToken, Task>?>(), false)
+            .Returns(new AppendResponseResult(AppendResponseOutcome.SubmittedNotAllowed));
 
         var handler = new AddApplicationResponseCommandHandler(
             AuthenticatedUserServiceTestHelper.MockReturningUser(user),
@@ -412,6 +420,8 @@ public class AddApplicationResponseCommandHandlerTests
         var domainEvent = new GovUK.Dfe.FlexForms.Domain.Events.ApplicationResponseAddedEvent(appDomainId, newResponse.Id!, user.Id!, now);
         responseAppender.Create(appDomainId, responseBody, user.Id!, Arg.Any<DateTime?>())
             .Returns(new ApplicationResponseAppendResult(now, newResponse, domainEvent));
+        applicationRepository.AppendResponseVersionAsync(appDomainId, newResponse, now, user.Id!, Arg.Any<CancellationToken>(), Arg.Any<Func<ResponseVersionAppended, CancellationToken, Task>?>(), false)
+            .Returns(new AppendResponseResult(AppendResponseOutcome.Deleted));
         applicationRepository.AppendResponseVersionAsync(appDomainId, newResponse, now, user.Id!, Arg.Any<CancellationToken>(), Arg.Any<Func<ResponseVersionAppended, CancellationToken, Task>?>(), true)
             .Returns(new AppendResponseResult(AppendResponseOutcome.Appended, "APP-001", newResponse));
 

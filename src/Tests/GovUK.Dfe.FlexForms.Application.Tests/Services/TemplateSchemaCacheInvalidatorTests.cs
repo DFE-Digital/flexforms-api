@@ -19,29 +19,29 @@ public class TemplateSchemaCacheInvalidatorTests
         var tenant = new TenantConfiguration(tenantId, "Test", config, Array.Empty<string>());
         var tenantAccessor = Substitute.For<ITenantContextAccessor>();
         tenantAccessor.CurrentTenant.Returns(tenant);
-        var redis = Substitute.For<IAdvancedRedisCacheService>();
+        var cacheService = Substitute.For<ICacheService<IRedisCacheType>>();
 
-        var invalidator = new TemplateSchemaCacheInvalidator(redis, tenantAccessor);
+        var invalidator = new TemplateSchemaCacheInvalidator(cacheService, tenantAccessor);
 
         await invalidator.InvalidateForTemplateAsync(templateId);
 
-        var expectedPattern = TenantCacheKeyHelper.CreateTenantScopedKey(
+        var expectedKey = TenantCacheKeyHelper.CreateTenantScopedKey(
             tenantAccessor,
-            $"TemplateSchema_PrincipalId_{CacheKeyHelper.GenerateHashedCacheKey(templateId.ToString())}_*");
+            $"TemplateSchema_Latest_{CacheKeyHelper.GenerateHashedCacheKey(templateId.ToString())}");
 
-        await redis.Received(1).RemoveByPatternAsync(expectedPattern);
+        cacheService.Received(1).Remove(expectedKey);
     }
 
     [Fact]
     public async Task InvalidateForTemplateAsync_IgnoresEmptyTemplateId()
     {
-        var redis = Substitute.For<IAdvancedRedisCacheService>();
+        var cacheService = Substitute.For<ICacheService<IRedisCacheType>>();
         var invalidator = new TemplateSchemaCacheInvalidator(
-            redis,
+            cacheService,
             Substitute.For<ITenantContextAccessor>());
 
         await invalidator.InvalidateForTemplateAsync(Guid.Empty);
 
-        await redis.DidNotReceive().RemoveByPatternAsync(Arg.Any<string>());
+        cacheService.DidNotReceive().Remove(Arg.Any<string>());
     }
 }
