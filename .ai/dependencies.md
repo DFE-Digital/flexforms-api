@@ -37,9 +37,9 @@ Do **not** add API-key auth to Api.Client — it is the first-party Web client. 
 ## Hosting
 
 - Terraform: `terraform/` → DfE `terraform-azurerm-container-apps-hosting`.
-- GitHub Actions: `dotnet-ci.yml`, `test-solution.yml`, `deploy.yml`, `release.yml`, `cut-release.yml`, `ci-pack-api-client.yml`.
+- GitHub Actions: `dotnet-ci.yml`, `test-solution.yml`, `deploy.yml` (calls `release.yml`), `cut-release.yml`, `backport.yml`, `ci-pack-api-client.yml`. `release.yml` also posts release notes to Teams through `.github/scripts/Send-ReleaseNotification.ps1` (see `development-workflows.md`).
 - **Release Flow:** `main` → development; `release/**` → test RC; production from **tagged images without rebuild**. See `docs/release-process.md`.
-- GitHub environments: `production-build` (build/import) vs `production` (deploy approval). OIDC is environment-scoped; secrets must exist on both.
+- GitHub environments: build, import and deploy jobs run in the target environment (`development`, `test` or `production`, with approval on production). OIDC is environment-scoped, so Azure secrets must exist on each. Jobs without an environment, such as the release job, only see repository secrets.
 
 ## Application Insights
 
