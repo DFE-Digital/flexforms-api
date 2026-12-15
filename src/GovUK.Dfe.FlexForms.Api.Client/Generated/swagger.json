@@ -3347,7 +3347,7 @@
         "tags": [
           "PlatformLedger"
         ],
-        "summary": "Platform totals and an applications created/submitted series for a range (24h, 7d or 30d).",
+        "summary": "Platform totals and an applications created/submitted series for a range (24h, 7d or 30d), or for a\ncustom range of UTC days when from and to are given\n(both inclusive, at most 366 days, daily points; the response's range is custom).",
         "operationId": "PlatformLedger_GetLedgerOverview",
         "parameters": [
           {
@@ -3367,6 +3367,26 @@
               "nullable": true
             },
             "x-position": 2
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "nullable": true
+            },
+            "x-position": 3
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "nullable": true
+            },
+            "x-position": 4
           }
         ],
         "responses": {
@@ -3381,7 +3401,7 @@
             }
           },
           "400": {
-            "description": "Invalid range.",
+            "description": "Invalid range or dates.",
             "content": {
               "application/json": {
                 "schema": {

@@ -18,9 +18,12 @@ internal static class LedgerGate
     public const string ForbiddenMessage = "Only interactive SuperAdmin users can view the Ledger.";
 }
 
-/// <param name="Range"><c>24h</c>, <c>7d</c> (default) or <c>30d</c>.</param>
-/// <param name="Refresh">True to accept only a snapshot built in the last few seconds.</param>
-public sealed record GetLedgerOverviewQuery(string? Range, bool Refresh) : IRequest<Result<LedgerOverviewDto>>;
+/// <param name="Range"><c>24h</c>, <c>7d</c> (default) or <c>30d</c>. Ignored when a custom range is given.</param>
+/// <param name="Refresh">True to accept only data read in the last few seconds.</param>
+/// <param name="From">First UTC day of a custom range (inclusive). Needs <paramref name="To"/>.</param>
+/// <param name="To">Last UTC day of a custom range (inclusive), at most 366 days after <paramref name="From"/>.</param>
+public sealed record GetLedgerOverviewQuery(string? Range, bool Refresh, DateOnly? From = null, DateOnly? To = null)
+    : IRequest<Result<LedgerOverviewDto>>;
 
 public sealed class GetLedgerOverviewQueryHandler(
     IPermissionCheckerService permissionChecker,
@@ -33,6 +36,9 @@ public sealed class GetLedgerOverviewQueryHandler(
         if (!permissionChecker.IsInteractivePlatformAdmin())
             return Result<LedgerOverviewDto>.Forbid(LedgerGate.ForbiddenMessage);
 
+        if (request.From is not null || request.To is not null)
+            return await CustomAsync(request, cancellationToken);
+
         var range = string.IsNullOrWhiteSpace(request.Range) ? "7d" : request.Range.Trim().ToLowerInvariant();
         if (!LedgerAssessment.Ranges.Contains(range))
             return Result<LedgerOverviewDto>.Validation("Range must be 24h, 7d or 30d.");
@@ -40,6 +46,24 @@ public sealed class GetLedgerOverviewQueryHandler(
         var snapshot = await snapshotSource.GetAsync(LedgerAssessment.MaxAge(request.Refresh), cancellationToken);
         return Result<LedgerOverviewDto>.Success(
             LedgerAssessment.Overview(range, snapshot, tenantProvider.GetAllTenants(), snapshot.GeneratedAtUtc.UtcDateTime));
+    }
+
+    private async Task<Result<LedgerOverviewDto>> CustomAsync(GetLedgerOverviewQuery request, CancellationToken cancellationToken)
+    {
+        var error = LedgerAssessment.ValidateCustomRange(request.From, request.To, DateOnly.FromDateTime(DateTime.UtcNow));
+        if (error is not null)
+            return Result<LedgerOverviewDto>.Validation(error);
+
+        var (from, to) = (request.From!.Value, request.To!.Value);
+        var (readFrom, readTo) = LedgerAssessment.CustomReadWindow(from, to);
+
+        // Totals come from the shared snapshot; the range's daily counts from their own cached read.
+        var snapshotTask = snapshotSource.GetAsync(LedgerAssessment.MaxAge(request.Refresh), cancellationToken);
+        var activityTask = snapshotSource.GetActivityAsync(readFrom, readTo, LedgerAssessment.CustomMaxAge(request.Refresh), cancellationToken);
+        await Task.WhenAll(snapshotTask, activityTask);
+
+        return Result<LedgerOverviewDto>.Success(LedgerAssessment.CustomOverview(
+            from, to, await activityTask, await snapshotTask, tenantProvider.GetAllTenants()));
     }
 }
 

@@ -6035,11 +6035,13 @@ namespace GovUK.Dfe.FlexForms.Api.Client
 
         /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
         /// <summary>
-        /// Platform totals and an applications created/submitted series for a range (24h, 7d or 30d).
+        /// Platform totals and an applications created/submitted series for a range (24h, 7d or 30d), or for a
+        /// <br/>custom range of UTC days when from and to are given
+        /// <br/>(both inclusive, at most 366 days, daily points; the response's range is custom).
         /// </summary>
         /// <returns>Platform overview.</returns>
         /// <exception cref="ExternalApplicationsException">A server side error occurred.</exception>
-        public virtual async System.Threading.Tasks.Task<LedgerOverviewDto> GetLedgerOverviewAsync(string range = null, bool? refresh = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken))
+        public virtual async System.Threading.Tasks.Task<LedgerOverviewDto> GetLedgerOverviewAsync(string range = null, bool? refresh = null, System.DateTime? from = null, System.DateTime? to = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken))
         {
             var client_ = _httpClient;
             var disposeClient_ = false;
@@ -6062,6 +6064,14 @@ namespace GovUK.Dfe.FlexForms.Api.Client
                     if (refresh != null)
                     {
                         urlBuilder_.Append(System.Uri.EscapeDataString("refresh")).Append('=').Append(System.Uri.EscapeDataString(ConvertToString(refresh, System.Globalization.CultureInfo.InvariantCulture))).Append('&');
+                    }
+                    if (from != null)
+                    {
+                        urlBuilder_.Append(System.Uri.EscapeDataString("from")).Append('=').Append(System.Uri.EscapeDataString(from.Value.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture))).Append('&');
+                    }
+                    if (to != null)
+                    {
+                        urlBuilder_.Append(System.Uri.EscapeDataString("to")).Append('=').Append(System.Uri.EscapeDataString(to.Value.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture))).Append('&');
                     }
                     urlBuilder_.Length--;
 
@@ -6105,7 +6115,7 @@ namespace GovUK.Dfe.FlexForms.Api.Client
                             {
                                 throw new ExternalApplicationsException("Response was null which was not expected.", status_, objectResponse_.Text, headers_, null);
                             }
-                            throw new ExternalApplicationsException<ExceptionResponse>("Invalid range.", status_, objectResponse_.Text, headers_, objectResponse_.Object, null);
+                            throw new ExternalApplicationsException<ExceptionResponse>("Invalid range or dates.", status_, objectResponse_.Text, headers_, objectResponse_.Object, null);
                         }
                         else
                         if (status_ == 403)

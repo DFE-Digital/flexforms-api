@@ -20,6 +20,7 @@ A read-only, cross-tenant view of the whole platform for SuperAdmins and service
 | Endpoint | Returns |
 |---|---|
 | GET `overview?range=24h\|7d\|30d&refresh=` | `LedgerOverviewDto`: platform totals, created/submitted series for the range and the previous window. Other ranges → 400 |
+| GET `overview?from=yyyy-MM-dd&to=yyyy-MM-dd&refresh=` | Custom range of UTC days (both inclusive, at most 366, `to` not in the future; `range` is ignored and the response says `custom`). One point per day, compared with the same number of days before. Bad dates → 400 with the reason |
 | GET `tenants?refresh=` | `LedgerTenantsDto`: one row per catalogue tenant with counts, a 14-day line, status and issues |
 | GET `tenants/{tenantId}?refresh=` | `LedgerTenantDetailDto`: members by role, applications and files by status, templates (versions, open applications), checks. Unknown tenant → 404 |
 | GET `health?refresh=` | `LedgerPlatformHealthDto`: environment, API version, config source, last catalogue refresh, per-database reachability, latency and pending outbox |
@@ -35,6 +36,7 @@ A read-only, cross-tenant view of the whole platform for SuperAdmins and service
 - Tenants are grouped by their `DefaultConnection` (tenants with none share the host database). Each database is read in its own DI scope with `ITenantContextAccessor.CurrentTenant` set to one of its tenants (the `TenantScopedServiceProvider` pattern), at most 4 databases in parallel, 20 s timeout each.
 - Each database gets about a dozen `AsNoTracking` grouped aggregate queries (counts by tenant; day buckets for 60 days, hour buckets for 48 hours). No rows are loaded. The SQL Server translation was checked with `ToQueryString()`.
 - Applications belong to a tenant through `TemplateVersion.Template.TenantId`; legacy templates without a `TenantId` are not counted. "Submitted at" is `LastModifiedOn` of a Submitted application. `File.IsDeleted` is not mapped (EF `Ignore`), so it cannot be used in queries.
+- Custom ranges cannot use the snapshot (it holds only 60 days), so `GetActivityAsync` reads two grouped daily counts per database for the range plus the window before it. Results are cached per range for 5 minutes (`refresh=true`: 10 s), at most 16 ranges per replica, one read per range at a time, and every range read shares one throttle of 4 database connections. Totals (members, admins, templates) still come from the snapshot. A database that fails puts its tenants in `UnavailableTenants`.
 - A failed or slow database marks its tenants `DataAvailable = false` with a generic reason ("Could not connect", "Timed out", "Query failed"). Details go to the log only: never return server names or connection strings.
 
 ## 5. Checks (`LedgerAssessment.Checks`)

@@ -24,18 +24,22 @@ namespace GovUK.Dfe.FlexForms.Api.Controllers;
 public class PlatformLedgerController(ISender sender) : ControllerBase
 {
     /// <summary>
-    /// Platform totals and an applications created/submitted series for a range (24h, 7d or 30d).
+    /// Platform totals and an applications created/submitted series for a range (24h, 7d or 30d), or for a
+    /// custom range of UTC days when <paramref name="from"/> and <paramref name="to"/> are given
+    /// (both inclusive, at most 366 days, daily points; the response's range is <c>custom</c>).
     /// </summary>
     [HttpGet("overview")]
     [Authorize(Policy = AuthConstants.TenantAdminUserPolicy)]
     [SwaggerResponse(200, "Platform overview.", typeof(LedgerOverviewDto))]
-    [SwaggerResponse(400, "Invalid range.", typeof(ExceptionResponse))]
+    [SwaggerResponse(400, "Invalid range or dates.", typeof(ExceptionResponse))]
     [SwaggerResponse(403, "Forbidden - interactive SuperAdmin required.", typeof(ExceptionResponse))]
     public async Task<IActionResult> GetLedgerOverview(
         [FromQuery] string? range,
         [FromQuery] bool? refresh,
+        [FromQuery] DateOnly? from,
+        [FromQuery] DateOnly? to,
         CancellationToken cancellationToken)
-        => ToResponse(await sender.Send(new GetLedgerOverviewQuery(range, refresh == true), cancellationToken));
+        => ToResponse(await sender.Send(new GetLedgerOverviewQuery(range, refresh == true, from, to), cancellationToken));
 
     /// <summary>
     /// One row per tenant with counts, a 14-day activity line and configuration issues.

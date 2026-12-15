@@ -389,11 +389,13 @@ namespace GovUK.Dfe.FlexForms.Api.Client.Contracts
 
         /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
         /// <summary>
-        /// Platform totals and an applications created/submitted series for a range (24h, 7d or 30d).
+        /// Platform totals and an applications created/submitted series for a range (24h, 7d or 30d), or for a
+        /// <br/>custom range of UTC days when from and to are given
+        /// <br/>(both inclusive, at most 366 days, daily points; the response's range is custom).
         /// </summary>
         /// <returns>Platform overview.</returns>
         /// <exception cref="ExternalApplicationsException">A server side error occurred.</exception>
-        System.Threading.Tasks.Task<LedgerOverviewDto> GetLedgerOverviewAsync(string range = null, bool? refresh = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken));
+        System.Threading.Tasks.Task<LedgerOverviewDto> GetLedgerOverviewAsync(string range = null, bool? refresh = null, System.DateTime? from = null, System.DateTime? to = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken));
 
         /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
         /// <summary>

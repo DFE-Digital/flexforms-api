@@ -156,6 +156,70 @@ public class LedgerAssessmentTests
         Assert.Empty(overview.UnavailableTenants);
     }
 
+    [Theory]
+    [InlineData("2026-12-01", "2026-12-15", null)]
+    [InlineData("2026-12-15", "2026-12-15", null)]
+    [InlineData("2025-12-15", "2026-12-15", null)] // 366 days
+    [InlineData("2025-12-14", "2026-12-15", "A custom range can be at most 366 days.")]
+    [InlineData("2026-12-10", "2026-12-01", "The from date must be on or before the to date.")]
+    [InlineData("2026-12-10", "2026-12-16", "The to date cannot be in the future.")]
+    [InlineData("2026-12-10", null, "A custom range needs both a from and a to date.")]
+    [InlineData(null, "2026-12-10", "A custom range needs both a from and a to date.")]
+    public void ValidateCustomRange_ChecksOrderFutureAndLength(string? from, string? to, string? expected)
+    {
+        var error = LedgerAssessment.ValidateCustomRange(
+            from is null ? null : DateOnly.Parse(from), to is null ? null : DateOnly.Parse(to), DateOnly.FromDateTime(Now));
+
+        Assert.Equal(expected, error);
+    }
+
+    [Fact]
+    public void CustomReadWindow_CoversTheRangeAndTheSameLengthBefore()
+    {
+        var (from, to) = LedgerAssessment.CustomReadWindow(new DateOnly(2026, 12, 1), new DateOnly(2026, 12, 10));
+
+        Assert.Equal(new DateTime(2026, 11, 21, 0, 0, 0, DateTimeKind.Utc), from);
+        Assert.Equal(new DateTime(2026, 12, 11, 0, 0, 0, DateTimeKind.Utc), to);
+    }
+
+    [Fact]
+    public void CustomOverview_SumsEachDayAndTheWindowBefore()
+    {
+        var day = new DateTime(2026, 11, 1, 0, 0, 0, DateTimeKind.Utc);
+        var activity = new LedgerActivity(Now, day.AddDays(-10), day.AddDays(10),
+            new Dictionary<Guid, LedgerTenantActivity>
+            {
+                [TenantId] = new(TenantId,
+                    [new(day, 4), new(day.AddDays(9), 1), new(day.AddDays(-1), 7), new(day.AddDays(10), 99)],
+                    [new(day.AddDays(2), 2)])
+            },
+            []);
+        var snapshot = new PlatformLedgerSnapshot(Now, [], new Dictionary<Guid, LedgerTenantStats> { [TenantId] = Stats() });
+
+        var overview = LedgerAssessment.CustomOverview(
+            DateOnly.FromDateTime(day), DateOnly.FromDateTime(day.AddDays(9)), activity, snapshot, [Tenant()]);
+
+        Assert.Equal(LedgerAssessment.CustomRange, overview.Range);
+        Assert.Equal(10, overview.Series.Count);
+        Assert.Equal(day, overview.Series[0].BucketStartUtc.UtcDateTime);
+        Assert.Equal(5, overview.ApplicationsCreated);
+        Assert.Equal(2, overview.ApplicationsSubmitted);
+        Assert.Equal(7, overview.PreviousApplicationsCreated);
+        Assert.Equal(1, overview.TenantAdminCount);
+        Assert.Empty(overview.UnavailableTenants);
+    }
+
+    [Fact]
+    public void CustomOverview_NamesTenantsWhoseRangeCouldNotBeRead()
+    {
+        var activity = new LedgerActivity(Now, Now, Now, new Dictionary<Guid, LedgerTenantActivity>(), [TenantId]);
+        var snapshot = new PlatformLedgerSnapshot(Now, [], new Dictionary<Guid, LedgerTenantStats> { [TenantId] = Stats() });
+
+        var overview = LedgerAssessment.CustomOverview(new DateOnly(2026, 12, 1), new DateOnly(2026, 12, 2), activity, snapshot, [Tenant()]);
+
+        Assert.Equal(["Visits"], overview.UnavailableTenants);
+    }
+
     [Fact]
     public void Overview_NamesTenantsWhoseDataIsMissing()
     {
