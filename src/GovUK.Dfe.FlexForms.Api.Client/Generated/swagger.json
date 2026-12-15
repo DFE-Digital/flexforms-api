@@ -3342,6 +3342,213 @@
         }
       }
     },
+    "/v1/admin/platform/ledger/overview": {
+      "get": {
+        "tags": [
+          "PlatformLedger"
+        ],
+        "summary": "Platform totals and an applications created/submitted series for a range (24h, 7d or 30d).",
+        "operationId": "PlatformLedger_GetLedgerOverview",
+        "parameters": [
+          {
+            "name": "range",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            },
+            "x-position": 1
+          },
+          {
+            "name": "refresh",
+            "in": "query",
+            "schema": {
+              "type": "boolean",
+              "nullable": true
+            },
+            "x-position": 2
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Platform overview.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LedgerOverviewDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid range.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExceptionResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - interactive SuperAdmin required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExceptionResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/platform/ledger/tenants": {
+      "get": {
+        "tags": [
+          "PlatformLedger"
+        ],
+        "summary": "One row per tenant with counts, a 14-day activity line and configuration issues.",
+        "operationId": "PlatformLedger_GetLedgerTenants",
+        "parameters": [
+          {
+            "name": "refresh",
+            "in": "query",
+            "schema": {
+              "type": "boolean",
+              "nullable": true
+            },
+            "x-position": 1
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Tenant rows.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LedgerTenantsDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - interactive SuperAdmin required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExceptionResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/platform/ledger/tenants/{tenantId}": {
+      "get": {
+        "tags": [
+          "PlatformLedger"
+        ],
+        "summary": "Detail for one tenant: members by role, applications and files by status, templates and checks.",
+        "operationId": "PlatformLedger_GetLedgerTenantDetail",
+        "parameters": [
+          {
+            "name": "tenantId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          },
+          {
+            "name": "refresh",
+            "in": "query",
+            "schema": {
+              "type": "boolean",
+              "nullable": true
+            },
+            "x-position": 2
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Tenant detail.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LedgerTenantDetailDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - interactive SuperAdmin required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExceptionResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Tenant not in the catalogue.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExceptionResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/platform/ledger/health": {
+      "get": {
+        "tags": [
+          "PlatformLedger"
+        ],
+        "summary": "Configuration catalogue state and the reachability of each EA database (no server names).",
+        "operationId": "PlatformLedger_GetLedgerPlatformHealth",
+        "parameters": [
+          {
+            "name": "refresh",
+            "in": "query",
+            "schema": {
+              "type": "boolean",
+              "nullable": true
+            },
+            "x-position": 1
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Platform health.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LedgerPlatformHealthDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - interactive SuperAdmin required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExceptionResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/admin/tenants/{tenantId}/reporting-export/default": {
       "get": {
         "tags": [
@@ -9146,6 +9353,407 @@
           }
         }
       },
+      "LedgerOverviewDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "range": {
+            "type": "string"
+          },
+          "generatedAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "tenantCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "activeMemberCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "tenantAdminCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "templateCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "liveTemplateCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "applicationsCreated": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "applicationsSubmitted": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "previousApplicationsCreated": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "previousApplicationsSubmitted": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "series": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LedgerTimePointDto"
+            }
+          },
+          "unavailableTenants": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "LedgerTimePointDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "bucketStartUtc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "created": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "submitted": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "LedgerTenantsDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "generatedAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "tenants": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LedgerTenantSummaryDto"
+            }
+          }
+        }
+      },
+      "LedgerTenantSummaryDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "tenantId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "tenantName": {
+            "type": "string"
+          },
+          "hostnames": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "interactiveAuthScheme": {
+            "type": "string",
+            "nullable": true
+          },
+          "hasIsolatedDatabase": {
+            "type": "boolean"
+          },
+          "dataAvailable": {
+            "type": "boolean"
+          },
+          "activeMemberCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "tenantAdminCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "templateCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "liveTemplateCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "applicationsLast30Days": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "lastActivityUtc": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "dailyApplicationsLast14Days": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          "status": {
+            "type": "string"
+          },
+          "issues": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LedgerIssueDto"
+            }
+          }
+        }
+      },
+      "LedgerIssueDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "severity": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "detail": {
+            "type": "string"
+          }
+        }
+      },
+      "LedgerTenantDetailDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "tenantId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "tenantName": {
+            "type": "string"
+          },
+          "generatedAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "hostnames": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "frontendOrigins": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "interactiveAuthScheme": {
+            "type": "string",
+            "nullable": true
+          },
+          "hasIsolatedDatabase": {
+            "type": "boolean"
+          },
+          "dataAvailable": {
+            "type": "boolean"
+          },
+          "membersByRole": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LedgerCountDto"
+            }
+          },
+          "inactiveMemberCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "applicationsByStatus": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LedgerCountDto"
+            }
+          },
+          "filesByValidationStatus": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LedgerCountDto"
+            }
+          },
+          "filesPendingScanOverThirtyMinutes": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "fileStorageBytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "templates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LedgerTemplateDto"
+            }
+          },
+          "checks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TenantHealthCheckDto"
+            }
+          },
+          "issues": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LedgerIssueDto"
+            }
+          }
+        }
+      },
+      "LedgerCountDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "count": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "LedgerTemplateDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "templateId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "isLive": {
+            "type": "boolean"
+          },
+          "versionCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "latestVersion": {
+            "type": "string",
+            "nullable": true
+          },
+          "openApplications": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "TenantHealthCheckDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "detail": {
+            "type": "string"
+          }
+        }
+      },
+      "LedgerPlatformHealthDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "generatedAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "environment": {
+            "type": "string"
+          },
+          "apiVersion": {
+            "type": "string",
+            "nullable": true
+          },
+          "configSource": {
+            "type": "string"
+          },
+          "lastCatalogueRefreshUtc": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "tenantCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "databases": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LedgerDatabaseHealthDto"
+            }
+          }
+        }
+      },
+      "LedgerDatabaseHealthDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "tenantNames": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "reachable": {
+            "type": "boolean"
+          },
+          "latencyMs": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          },
+          "pendingOutboxMessages": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          },
+          "oldestOutboxMessageUtc": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "error": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
       "ReportingExportDefaultDto": {
         "type": "object",
         "additionalProperties": false,
@@ -10289,24 +10897,6 @@
           },
           "effectiveConfiguration": {
             "$ref": "#/components/schemas/TenantEffectiveConfigurationDto"
-          }
-        }
-      },
-      "TenantHealthCheckDto": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "code": {
-            "type": "string"
-          },
-          "label": {
-            "type": "string"
-          },
-          "status": {
-            "type": "string"
-          },
-          "detail": {
-            "type": "string"
           }
         }
       },
