@@ -1,5 +1,6 @@
 using AutoFixture;
 using AutoFixture.Xunit2;
+using GovUK.Dfe.FlexForms.Application.PlatformHandoff;
 using GovUK.Dfe.FlexForms.Application.Services;
 using GovUK.Dfe.FlexForms.Application.Users.Queries;
 using GovUK.Dfe.FlexForms.Domain.Common;
@@ -87,7 +88,8 @@ public class ExchangeTokenQueryHandlerTests
         ILogger<ExchangeTokenQueryHandler> logger,
         IUserAccessibleTemplateService? accessibleTemplateService = null,
         ITenantMembershipService? membershipService = null,
-        ITenantOidcAudienceBinder? audienceBinder = null)
+        ITenantOidcAudienceBinder? audienceBinder = null,
+        IPlatformHandoffAssertionValidator? handoffValidator = null)
     {
         var selfRegistrationAccess = Substitute.For<ISelfRegistrationTemplateAccessService>();
         selfRegistrationAccess.EnsureLiveTemplateAccessAsync(Arg.Any<User>(), Arg.Any<CancellationToken>())
@@ -107,6 +109,7 @@ public class ExchangeTokenQueryHandlerTests
             Substitute.For<IUserCacheInvalidator>(),
             Substitute.For<IHostEnvironment>(),
             internalRequestChecker,
+            handoffValidator ?? Substitute.For<IPlatformHandoffAssertionValidator>(),
             logger);
     }
 
@@ -617,5 +620,100 @@ public class ExchangeTokenQueryHandlerTests
 
         Assert.True(result.IsSuccess);
         Assert.Equal("internal-token", result.Value!.AccessToken);
+    }
+
+    private static User PlatformSuperAdmin(string email, bool superAdmin = true)
+    {
+        var roleId = superAdmin ? new RoleId(RoleConstants.AdminRoleId) : new RoleId(Guid.NewGuid());
+        var user = new User(new UserId(Guid.NewGuid()), roleId, "platform admin", email, DateTime.UtcNow, null, null, null);
+        user.GetType().GetProperty("Role")!.SetValue(user, new Role(roleId, superAdmin ? RoleNames.SuperAdmin : RoleNames.User));
+        return user;
+    }
+
+    private static (ExchangeTokenQueryHandler Handler, IExternalIdentityValidator External, IUserTokenService TokenService, ITenantOidcAudienceBinder Binder)
+        CreateHandoffHandler(TenantConfiguration tenant, User user, ClaimsPrincipal? handoffPrincipal, string assertion)
+    {
+        var external = Substitute.For<IExternalIdentityValidator>();
+        var userRepo = Substitute.For<IEaRepository<User>>();
+        userRepo.Query().Returns(new List<User> { user }.AsQueryable().BuildMock());
+        var tenantAccessor = Substitute.For<ITenantContextAccessor>();
+        tenantAccessor.CurrentTenant.Returns(tenant);
+        var httpContext = Substitute.For<HttpContext>();
+        httpContext.User.Returns(new ClaimsPrincipal(new ClaimsIdentity(authenticationType: "Bearer")));
+        var httpAccessor = Substitute.For<IHttpContextAccessor>();
+        httpAccessor.HttpContext.Returns(httpContext);
+        var tokenService = Substitute.For<IUserTokenService>();
+        tokenService.GetUserTokenModelAsync(Arg.Any<ClaimsPrincipal>())
+            .Returns(Task.FromResult(new Token { AccessToken = "handoff-token", ExpiresIn = 60 }));
+        var factory = Substitute.For<IUserTokenServiceFactory>();
+        factory.GetService(tenant.Id.ToString()).Returns(tokenService);
+        var membership = Substitute.For<ITenantMembershipService>();
+        membership.GetActiveMembershipAsync(Arg.Any<Guid>(), Arg.Any<UserId>(), Arg.Any<CancellationToken>())
+            .Returns((TenantMembership?)null);
+        var validator = Substitute.For<IPlatformHandoffAssertionValidator>();
+        validator.Validate(assertion, tenant.Id).Returns(handoffPrincipal);
+        var binder = CreateAudienceBinder(matches: false);
+
+        var handler = CreateHandler(
+            external, userRepo, factory, httpAccessor, tenantAccessor,
+            Substitute.For<ICustomRequestChecker>(), Substitute.For<ILogger<ExchangeTokenQueryHandler>>(),
+            membershipService: membership, audienceBinder: binder, handoffValidator: validator);
+        return (handler, external, tokenService, binder);
+    }
+
+    private static ClaimsPrincipal HandoffPrincipal(string email)
+        => new(new ClaimsIdentity([new Claim(ClaimTypes.Email, email), new Claim(ClaimTypes.NameIdentifier, email)], "PlatformHandoff"));
+
+    [Fact]
+    public async Task Handle_PlatformHandoffAssertion_SuperAdmin_IssuesSuperAdminTokenWithoutIdpValidation()
+    {
+        var tenant = CreateTenant();
+        const string email = "sa@education.gov.uk";
+        var assertion = PlatformHandoffContract.AssertionPrefix + "sealed";
+        var (handler, external, tokenService, binder) =
+            CreateHandoffHandler(tenant, PlatformSuperAdmin(email), HandoffPrincipal(email), assertion);
+
+        var result = await handler.Handle(new ExchangeTokenQuery(assertion), CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        await external.DidNotReceiveWithAnyArgs().ValidateIdTokenAsync(default!, default, default, default, default, default);
+        binder.DidNotReceiveWithAnyArgs().TokenMatchesTenant(default!, default!);
+        await tokenService.Received(1).GetUserTokenModelAsync(Arg.Is<ClaimsPrincipal>(p =>
+            p.HasClaim(ClaimTypes.Role, RoleNames.SuperAdmin)
+            && p.HasClaim(TenantAuthClaimTypes.TenantId, tenant.Id.ToString())));
+    }
+
+    [Fact]
+    public async Task Handle_PlatformHandoffAssertion_NotValidForTenant_Fails()
+    {
+        var tenant = CreateTenant();
+        const string email = "sa@education.gov.uk";
+        var assertion = PlatformHandoffContract.AssertionPrefix + "sealed";
+        var (handler, external, tokenService, _) =
+            CreateHandoffHandler(tenant, PlatformSuperAdmin(email), handoffPrincipal: null, assertion);
+
+        var result = await handler.Handle(new ExchangeTokenQuery(assertion), CancellationToken.None);
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal(PlatformHandoffContract.InvalidAssertionMessage, result.Error);
+        Assert.Equal(DomainErrorCode.BadRequest, result.ErrorCode);
+        await external.DidNotReceiveWithAnyArgs().ValidateIdTokenAsync(default!, default, default, default, default, default);
+        await tokenService.DidNotReceiveWithAnyArgs().GetUserTokenModelAsync(default!);
+    }
+
+    [Fact]
+    public async Task Handle_PlatformHandoffAssertion_UserNoLongerSuperAdmin_Fails()
+    {
+        var tenant = CreateTenant();
+        const string email = "former@education.gov.uk";
+        var assertion = PlatformHandoffContract.AssertionPrefix + "sealed";
+        var (handler, _, tokenService, _) =
+            CreateHandoffHandler(tenant, PlatformSuperAdmin(email, superAdmin: false), HandoffPrincipal(email), assertion);
+
+        var result = await handler.Handle(new ExchangeTokenQuery(assertion), CancellationToken.None);
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal(PlatformHandoffContract.InvalidAssertionMessage, result.Error);
+        await tokenService.DidNotReceiveWithAnyArgs().GetUserTokenModelAsync(default!);
     }
 }

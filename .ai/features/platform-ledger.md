@@ -4,7 +4,7 @@
 
 ## 1. Purpose
 
-A read-only, cross-tenant view of the whole platform for SuperAdmins and service support: tenant counts, members and tenant admins, templates, application activity, file scans, configuration issues and EA database reachability. Web shows it at `/ledger` (see Web `.ai/features/admin-and-studio.md`). It writes nothing and publishes no events, so it cannot affect Prism or tenant traffic.
+A cross-tenant view of the whole platform for SuperAdmins and service support: tenant counts, members and tenant admins, templates, application activity, file scans, configuration issues and EA database reachability. Web shows it at `/ledger` (see Web `.ai/features/admin-and-studio.md`). Its reads write nothing and publish no events, so they cannot affect Prism or tenant traffic. The one write is "Open admin" (platform handoff): an audit row in each tenant and a 60-second Redis entry.
 
 ## 2. Entry points
 
@@ -24,6 +24,7 @@ A read-only, cross-tenant view of the whole platform for SuperAdmins and service
 | GET `tenants?refresh=` | `LedgerTenantsDto`: one row per catalogue tenant with counts, a 14-day line, status and issues |
 | GET `tenants/{tenantId}?refresh=` | `LedgerTenantDetailDto`: members by role, applications and files by status, templates (versions, open applications), checks. Unknown tenant → 404 |
 | GET `health?refresh=` | `LedgerPlatformHealthDto`: environment, API version, config source, last catalogue refresh, per-database reachability, latency and pending outbox |
+| POST `tenants/{tenantId}/handoff` | String map `code`, `hostname`, `expiresAtUtc`: a single-use code that signs the calling SuperAdmin in to that tenant's site ("Open admin" on the Ledger). Audited. No hostname → 400, unknown tenant → 404. See `.ai/decisions/platform-superadmin-handoff.md` and `Application/PlatformHandoff/PlatformHandoff.cs` |
 
 ## 3. Access
 
@@ -47,3 +48,4 @@ A read-only, cross-tenant view of the whole platform for SuperAdmins and service
 
 - `Application.Tests/PlatformLedger/LedgerAssessmentTests.cs` (checks, buckets, overview sums).
 - `Api.Tests.Integration/Controllers/PlatformLedgerControllerTests.cs` (403 for tenant Admin, seeded counts, ranges, 404, health without server names).
+- `Application.Tests/PlatformHandoff/PlatformHandoffTests.cs` (issue, single use, expiry, wrong host or tenant, not SuperAdmin, kill switch, assertion tampering). The permission matrix records the handoff endpoint's SuperAdmin answer as 400 because matrix tenant A has no hostname. There is no HTTP test of the whole issue → redeem → exchange chain: the integration factory has no in-memory `IAtomicCacheStore` or hostname rows.

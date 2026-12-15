@@ -19,7 +19,7 @@ The API is the system of record for FlexForms. Web renders forms; Prism reports;
 | Files / ClamAV | `integrations.md`, `features/file-scan-pipeline.md` |
 | Prism / outbox | `features/prism-projection.md`, `features/transactional-outbox.md` |
 | Tenant admin / secrets | `features/tenant-admin.md`, `security.md` |
-| Platform Ledger (SuperAdmin monitoring) | `features/platform-ledger.md` |
+| Platform Ledger (SuperAdmin monitoring, "Open admin" handoff) | `features/platform-ledger.md`, `decisions/platform-superadmin-handoff.md` |
 | Email / Notify | `integrations.md`, `business-rules.md` |
 | Permissions / roles | `features/permissions-and-roles.md` |
 | Local run / migrations | `development-workflows.md` |

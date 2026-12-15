@@ -1,6 +1,7 @@
 using GovUK.Dfe.CoreLibs.Contracts.ExternalApplications.Models.Response;
 using GovUK.Dfe.CoreLibs.Security.Configurations;
 using GovUK.Dfe.CoreLibs.Security.Interfaces;
+using GovUK.Dfe.FlexForms.Application.PlatformHandoff;
 using GovUK.Dfe.FlexForms.Application.Security;
 using GovUK.Dfe.FlexForms.Application.Services;
 using GovUK.Dfe.FlexForms.Application.Users;
@@ -39,11 +40,27 @@ namespace GovUK.Dfe.FlexForms.Application.Users.Queries
         IUserCacheInvalidator userCacheInvalidator,
         IHostEnvironment hostEnvironment,
         [FromKeyedServices("internal")] ICustomRequestChecker internalRequestChecker,
+        IPlatformHandoffAssertionValidator platformHandoffValidator,
         ILogger<ExchangeTokenQueryHandler> logger)
         : IRequestHandler<ExchangeTokenQuery, Result<ExchangeTokenDto>>
     {
         public async Task<Result<ExchangeTokenDto>> Handle(ExchangeTokenQuery req, CancellationToken ct)
         {
+            // Platform handoff (a SuperAdmin opened this tenant from the Ledger): the subject token is an assertion
+            // sealed by this API for this tenant, not an IdP token. It never reaches the IdP validators or the OIDC
+            // audience check, and the user must still be a platform SuperAdmin (checked after the user lookup).
+            var isPlatformHandoff = PlatformHandoffContract.IsAssertion(req.SubjectToken);
+            ClaimsPrincipal? handoffUser = null;
+            if (isPlatformHandoff)
+            {
+                var handoffTenant = tenantContextAccessor.CurrentTenant;
+                handoffUser = handoffTenant is null
+                    ? null
+                    : platformHandoffValidator.Validate(req.SubjectToken, handoffTenant.Id);
+                if (handoffUser is null)
+                    return Result<ExchangeTokenDto>.Failure(PlatformHandoffContract.InvalidAssertionMessage);
+            }
+
             var validInternalAuthReq = internalRequestChecker.IsValidRequest(httpCtxAcc.HttpContext!);
 
             // Get tenant-specific internal auth options for multi-tenant support
@@ -74,8 +91,9 @@ namespace GovUK.Dfe.FlexForms.Application.Users.Queries
                 tenantTestAuthOptions,
                 req.SubjectToken);
 
-            var externalUser = await externalValidator
-                .ValidateIdTokenAsync(req.SubjectToken, false, validInternalAuthReq, tenantInternalAuthOptions, testOptsForValidation, ct);
+            var externalUser = handoffUser
+                ?? await externalValidator
+                    .ValidateIdTokenAsync(req.SubjectToken, false, validInternalAuthReq, tenantInternalAuthOptions, testOptsForValidation, ct);
 
             var email = externalUser.FindFirst(ClaimTypes.Email)?.Value;
 
@@ -95,6 +113,7 @@ namespace GovUK.Dfe.FlexForms.Application.Users.Queries
             // Shared EA DB hardening: ID token audience must belong to THIS tenant's OIDC apps.
             // Skip for internal/test auth paths (no real OIDC audience).
             var useTestOrInternalAuth = validInternalAuthReq
+                || isPlatformHandoff
                 || TestSubjectTokenDetector.IsActiveTestSubjectToken(tenantTestAuthOptions, req.SubjectToken);
             if (!useTestOrInternalAuth
                 && !tenantOidcAudienceBinder.TokenMatchesTenant(currentTenant, ReadTokenAudiences(req.SubjectToken)))
@@ -117,6 +136,20 @@ namespace GovUK.Dfe.FlexForms.Application.Users.Queries
 
             if (dbUser.Id is null)
                 return Result<ExchangeTokenDto>.Failure($"User {email} has no identifier");
+
+            // A handed-off session lasts only while the user is still a platform SuperAdmin. Failure (not Forbid
+            // with a membership marker) so Web ends the session rather than showing "no membership".
+            if (isPlatformHandoff
+                && !RoleNames.IsPlatformSuperAdminUser(
+                    dbUser.Role?.Name ?? RoleNames.FromRoleId(dbUser.RoleId.Value),
+                    dbUser.RoleId.Value))
+            {
+                logger.LogWarning(
+                    "ExchangeToken: platform handoff refused for {Email} in tenant {TenantId}: no longer a platform SuperAdmin.",
+                    email,
+                    currentTenant.Id);
+                return Result<ExchangeTokenDto>.Failure(PlatformHandoffContract.InvalidAssertionMessage);
+            }
 
             // Shared EA DB: role for THIS tenant comes from TenantMembership, not global User.RoleId.
             // Exception: platform SuperAdmin (well-known global AdminRoleId / SuperAdmin name) may

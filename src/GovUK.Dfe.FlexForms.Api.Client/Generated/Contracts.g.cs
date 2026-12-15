@@ -421,6 +421,16 @@ namespace GovUK.Dfe.FlexForms.Api.Client.Contracts
         /// <exception cref="ExternalApplicationsException">A server side error occurred.</exception>
         System.Threading.Tasks.Task<LedgerPlatformHealthDto> GetLedgerPlatformHealthAsync(bool? refresh = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken));
 
+        /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
+        /// <summary>
+        /// Issues a single-use code that signs the calling SuperAdmin in to tenantId's site without
+        /// <br/>that tenant's own sign-in. The code lasts about a minute and is redeemed by Web on the returned hostname at
+        /// <br/>/platform-handoff. Audited. Returns code, hostname and expiresAtUtc.
+        /// </summary>
+        /// <returns>Handoff code and the hostname to redeem it on.</returns>
+        /// <exception cref="ExternalApplicationsException">A server side error occurred.</exception>
+        System.Threading.Tasks.Task<System.Collections.Generic.Dictionary<string, string>> CreateLedgerTenantHandoffAsync(System.Guid tenantId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken));
+
     }
 
     [System.CodeDom.Compiler.GeneratedCode("NSwag", "14.7.1.0 (NJsonSchema v11.6.1.0 (Newtonsoft.Json v13.0.0.0))")]
@@ -839,6 +849,16 @@ namespace GovUK.Dfe.FlexForms.Api.Client.Contracts
         /// <returns>Token exchanged successfully.</returns>
         /// <exception cref="ExternalApplicationsException">A server side error occurred.</exception>
         System.Threading.Tasks.Task<ExchangeTokenDto> ExchangeAsync(ExchangeTokenRequest request, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken));
+
+        /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
+        /// <summary>
+        /// Redeems a platform handoff code (issued from the Ledger) in the current tenant. Body: code and
+        /// <br/>hostname (the host the code was opened on). The code is consumed. Returns email,
+        /// <br/>name, assertion (the session's subject token for exchange) and expiresAtUtc.
+        /// </summary>
+        /// <returns>The SuperAdmin's handoff session.</returns>
+        /// <exception cref="ExternalApplicationsException">A server side error occurred.</exception>
+        System.Threading.Tasks.Task<System.Collections.Generic.Dictionary<string, string>> RedeemPlatformHandoffAsync(System.Collections.Generic.IDictionary<string, string> request, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken));
 
         /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
         /// <summary>

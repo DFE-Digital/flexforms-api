@@ -4,6 +4,7 @@ using GovUK.Dfe.CoreLibs.Contracts.ExternalApplications.Models.Response;
 using GovUK.Dfe.CoreLibs.Http.Models;
 using GovUK.Dfe.FlexForms.Application.PlatformLedger.Queries;
 using GovUK.Dfe.FlexForms.Infrastructure.Security;
+using GovUK.Dfe.FlexForms.Application.PlatformHandoff;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -78,6 +79,20 @@ public class PlatformLedgerController(ISender sender) : ControllerBase
         [FromQuery] bool? refresh,
         CancellationToken cancellationToken)
         => ToResponse(await sender.Send(new GetLedgerPlatformHealthQuery(refresh == true), cancellationToken));
+
+    /// <summary>
+    /// Issues a single-use code that signs the calling SuperAdmin in to <paramref name="tenantId"/>'s site without
+    /// that tenant's own sign-in. The code lasts about a minute and is redeemed by Web on the returned hostname at
+    /// <c>/platform-handoff</c>. Audited. Returns <c>code</c>, <c>hostname</c> and <c>expiresAtUtc</c>.
+    /// </summary>
+    [HttpPost("tenants/{tenantId:guid}/handoff")]
+    [Authorize(Policy = AuthConstants.TenantAdminUserPolicy)]
+    [SwaggerResponse(200, "Handoff code and the hostname to redeem it on.", typeof(Dictionary<string, string>))]
+    [SwaggerResponse(400, "The tenant has no hostname.", typeof(ExceptionResponse))]
+    [SwaggerResponse(403, "Forbidden - interactive SuperAdmin required, or handoff is switched off.", typeof(ExceptionResponse))]
+    [SwaggerResponse(404, "Tenant not found.", typeof(ExceptionResponse))]
+    public async Task<IActionResult> CreateLedgerTenantHandoff(Guid tenantId, CancellationToken cancellationToken)
+        => ToResponse(await sender.Send(new CreatePlatformHandoffCommand(tenantId), cancellationToken));
 
     private static IActionResult ToResponse<T>(Result<T> result)
     {

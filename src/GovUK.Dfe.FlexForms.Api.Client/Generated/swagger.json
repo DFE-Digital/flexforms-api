@@ -3569,6 +3569,72 @@
         }
       }
     },
+    "/v1/admin/platform/ledger/tenants/{tenantId}/handoff": {
+      "post": {
+        "tags": [
+          "PlatformLedger"
+        ],
+        "summary": "Issues a single-use code that signs the calling SuperAdmin in to tenantId's site without\nthat tenant's own sign-in. The code lasts about a minute and is redeemed by Web on the returned hostname at\n/platform-handoff. Audited. Returns code, hostname and expiresAtUtc.",
+        "operationId": "PlatformLedger_CreateLedgerTenantHandoff",
+        "parameters": [
+          {
+            "name": "tenantId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Handoff code and the hostname to redeem it on.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The tenant has no hostname.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExceptionResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - interactive SuperAdmin required, or handoff is switched off.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExceptionResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Tenant not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExceptionResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/admin/tenants/{tenantId}/reporting-export/default": {
       "get": {
         "tags": [
@@ -6366,6 +6432,85 @@
           },
           "401": {
             "description": "Unauthorized - no valid user token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExceptionResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExceptionResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/Tokens/platform-handoff/redeem": {
+      "post": {
+        "tags": [
+          "Tokens"
+        ],
+        "summary": "Redeems a platform handoff code (issued from the Ledger) in the current tenant. Body: code and\nhostname (the host the code was opened on). The code is consumed. Returns email,\nname, assertion (the session's subject token for exchange) and expiresAtUtc.",
+        "operationId": "Tokens_RedeemPlatformHandoff",
+        "requestBody": {
+          "x-name": "request",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "The SuperAdmin's handoff session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The code is invalid, expired, used or for another host.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExceptionResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - no valid service token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExceptionResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a platform SuperAdmin in this tenant, or handoff is switched off.",
             "content": {
               "application/json": {
                 "schema": {

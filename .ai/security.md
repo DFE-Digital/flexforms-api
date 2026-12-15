@@ -35,6 +35,15 @@ Api.Client `Security/` is counted in coverage (no `[ExcludeFromCodeCoverage]`) a
 - `HeaderForwardingHandler`: `X-Tenant-ID` is always the configured tenant, replacing any incoming value; a correlation id is always sent.
 - `TokenAcquisitionService` is covered only for its settings checks; the managed identity and MSAL calls need Azure.
 
+### Platform handoff (SuperAdmin, from the Ledger)
+
+A platform SuperAdmin can open another tenant's site from the Ledger without that tenant's own sign-in (`.ai/decisions/platform-superadmin-handoff.md`). Rules:
+
+- Codes are issued only to an interactive platform SuperAdmin (`POST v1/admin/platform/ledger/tenants/{tenantId}/handoff`), are 256-bit random, held only as a SHA-256 under the target tenant id, single use (atomic read-and-delete), valid for 60 s, and bound to the SuperAdmin's email and the target hostname from `TenantHostnames`. Never log a code.
+- Redemption (`POST v1/tokens/platform-handoff/redeem`, `ServiceCallers`) re-checks the hostname and that the user is a platform SuperAdmin in the target tenant's database.
+- Issue and redemption are audited in `TenantAccessAudits` (`PlatformHandoffIssued` in the source tenant, `PlatformHandoffRedeemed` in the target) and logged at Warning.
+- The handoff assertion is protected with the API Data Protection ring under purpose `PlatformHandoffAssertion.v1`; only this API can read it. It is bound to one tenant, expires (default 8 hours), and is honoured only while the user is still a platform SuperAdmin and `PlatformHandoff:Enabled` is true. Do not reuse that purpose for anything else, and never show or log an assertion.
+
 Changes to who may exchange (memberships, SuperAdmin elevation, Test Auth) must be tested against every IdP path, including Test Auth, before merging.
 
 Issuer mismatches: CoreLibs may try multiple OIDC providers; wrong-provider attempts log IDX errors even when auth later succeeds. Treat log volume as noise unless the request actually fails.
