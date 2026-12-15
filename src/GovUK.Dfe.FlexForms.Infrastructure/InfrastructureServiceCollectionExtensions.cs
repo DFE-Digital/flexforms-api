@@ -44,6 +44,9 @@ namespace Microsoft.Extensions.DependencyInjection
             services.AddScoped<IApplicationRepository, ApplicationRepository>();
             services.AddScoped<IUnitOfWork, UnitOfWork>();
 
+            // SuperAdmin Ledger dashboard: read-only cross-tenant counts, cached per replica (singleton).
+            services.AddSingleton<IPlatformLedgerSnapshotSource, PlatformLedgerSnapshotSource>();
+
             //Cache service - use tenant config (Redis for everything + IDistributedCache)
             // tenantConfig is CoreLibsHostConfiguration.Resolve(...) which forces FlexForms:Cache:
             services.AddHybridCaching(tenantConfig);

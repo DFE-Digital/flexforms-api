@@ -384,6 +384,44 @@ namespace GovUK.Dfe.FlexForms.Api.Client.Contracts
     }
 
     [System.CodeDom.Compiler.GeneratedCode("NSwag", "14.7.1.0 (NJsonSchema v11.6.1.0 (Newtonsoft.Json v13.0.0.0))")]
+    public partial interface IPlatformLedgerClient
+    {
+
+        /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
+        /// <summary>
+        /// Platform totals and an applications created/submitted series for a range (24h, 7d or 30d).
+        /// </summary>
+        /// <returns>Platform overview.</returns>
+        /// <exception cref="ExternalApplicationsException">A server side error occurred.</exception>
+        System.Threading.Tasks.Task<LedgerOverviewDto> GetLedgerOverviewAsync(string range = null, bool? refresh = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken));
+
+        /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
+        /// <summary>
+        /// One row per tenant with counts, a 14-day activity line and configuration issues.
+        /// </summary>
+        /// <returns>Tenant rows.</returns>
+        /// <exception cref="ExternalApplicationsException">A server side error occurred.</exception>
+        System.Threading.Tasks.Task<LedgerTenantsDto> GetLedgerTenantsAsync(bool? refresh = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken));
+
+        /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
+        /// <summary>
+        /// Detail for one tenant: members by role, applications and files by status, templates and checks.
+        /// </summary>
+        /// <returns>Tenant detail.</returns>
+        /// <exception cref="ExternalApplicationsException">A server side error occurred.</exception>
+        System.Threading.Tasks.Task<LedgerTenantDetailDto> GetLedgerTenantDetailAsync(System.Guid tenantId, bool? refresh = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken));
+
+        /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
+        /// <summary>
+        /// Configuration catalogue state and the reachability of each EA database (no server names).
+        /// </summary>
+        /// <returns>Platform health.</returns>
+        /// <exception cref="ExternalApplicationsException">A server side error occurred.</exception>
+        System.Threading.Tasks.Task<LedgerPlatformHealthDto> GetLedgerPlatformHealthAsync(bool? refresh = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken));
+
+    }
+
+    [System.CodeDom.Compiler.GeneratedCode("NSwag", "14.7.1.0 (NJsonSchema v11.6.1.0 (Newtonsoft.Json v13.0.0.0))")]
     public partial interface IReportingExportClient
     {
 

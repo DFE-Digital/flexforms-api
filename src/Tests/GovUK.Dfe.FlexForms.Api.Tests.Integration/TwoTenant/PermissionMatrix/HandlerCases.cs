@@ -142,6 +142,12 @@ public static class HandlerCases
         new("list tenants", "TenantAdminController.GetTenants", Send("GET", "v1/admin/tenants"), Codes((Principal.Admin, 200), (Principal.SuperAdmin, 200))),
         new("refresh tenant configuration", "TenantAdminController.RefreshTenantConfiguration", Send("POST", "v1/admin/tenants/refresh"), Codes((Principal.Admin, 200), (Principal.SuperAdmin, 200))),
         new("list platform tenants", "TenantAdminController.GetPlatformTenants", Send("GET", "v1/admin/tenants/platform"), Codes((Principal.Admin, 403), (Principal.SuperAdmin, 200))),
+
+        // ---- PlatformLedger (SuperAdmin-only Ledger dashboard, read-only) ----
+        new("read the Ledger overview", "PlatformLedgerController.GetLedgerOverview", Send("GET", "v1/admin/platform/ledger/overview?range=7d"), Codes((Principal.Admin, 403), (Principal.SuperAdmin, 200))),
+        new("read the Ledger tenants", "PlatformLedgerController.GetLedgerTenants", Send("GET", "v1/admin/platform/ledger/tenants"), Codes((Principal.Admin, 403), (Principal.SuperAdmin, 200))),
+        new("read a Ledger tenant", "PlatformLedgerController.GetLedgerTenantDetail", Send("GET", $"v1/admin/platform/ledger/tenants/{A.Id}"), Codes((Principal.Admin, 403), (Principal.SuperAdmin, 200))),
+        new("read the Ledger health", "PlatformLedgerController.GetLedgerPlatformHealth", Send("GET", "v1/admin/platform/ledger/health"), Codes((Principal.Admin, 403), (Principal.SuperAdmin, 200))),
         new("read the event catalogue", "TenantAdminController.GetEventCatalogue", Send("GET", "v1/admin/tenants/event-catalogue"), Codes((Principal.Admin, 200), (Principal.SuperAdmin, 200))),
         new("read the settings cookbook", "TenantAdminController.GetCategoryCookbook", Send("GET", "v1/admin/tenants/settings/cookbook"), Codes((Principal.Admin, 200), (Principal.SuperAdmin, 200))),
         new("read the full settings", "TenantAdminController.GetTenantSettings", Send("GET", $"v1/admin/tenants/{A.Id}/settings"), Codes((Principal.Admin, 200), (Principal.SuperAdmin, 200))),
