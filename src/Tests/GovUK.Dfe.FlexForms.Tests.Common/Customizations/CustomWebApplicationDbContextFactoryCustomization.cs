@@ -147,6 +147,7 @@ namespace GovUK.Dfe.FlexForms.Tests.Common.Customizations
                 services.AddExternalApplicationsApiClient<IUserFeedbackClient, UserFeedbackClient>(config, client);
                 services.AddExternalApplicationsApiClient<IRolesClient, RolesClient>(config, client);
                 services.AddExternalApplicationsApiClient<ITenantAdminClient, TenantAdminClient>(config, client);
+                services.AddExternalApplicationsApiClient<IPlatformLedgerClient, PlatformLedgerClient>(config, client);
 
                 services.RemoveAll<IExternalIdentityValidator>();
                 services.RemoveAll<IUserTokenService>();
@@ -167,6 +168,7 @@ namespace GovUK.Dfe.FlexForms.Tests.Common.Customizations
                 fixture.Inject(serviceProvider.GetRequiredService<IUserFeedbackClient>());
                 fixture.Inject(serviceProvider.GetRequiredService<IRolesClient>());
                 fixture.Inject(serviceProvider.GetRequiredService<ITenantAdminClient>());
+                fixture.Inject(serviceProvider.GetRequiredService<IPlatformLedgerClient>());
                 fixture.Inject(serviceProvider.GetRequiredService<IExternalIdentityValidator>());
                 fixture.Inject(new List<Claim>());
 

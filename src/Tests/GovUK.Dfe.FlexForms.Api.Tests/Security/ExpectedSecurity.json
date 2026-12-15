@@ -559,6 +559,26 @@
       "Controller": "ReportingExportController",
       "Action": "GetReportingExportRefreshAsync",
       "ExpectedSecurity": "Authorize: Policy=TenantAdminUser"
+    },
+    {
+      "Controller": "PlatformLedgerController",
+      "Action": "GetLedgerOverview",
+      "ExpectedSecurity": "Authorize: Policy=TenantAdminUser"
+    },
+    {
+      "Controller": "PlatformLedgerController",
+      "Action": "GetLedgerTenants",
+      "ExpectedSecurity": "Authorize: Policy=TenantAdminUser"
+    },
+    {
+      "Controller": "PlatformLedgerController",
+      "Action": "GetLedgerTenantDetail",
+      "ExpectedSecurity": "Authorize: Policy=TenantAdminUser"
+    },
+    {
+      "Controller": "PlatformLedgerController",
+      "Action": "GetLedgerPlatformHealth",
+      "ExpectedSecurity": "Authorize: Policy=TenantAdminUser"
     }
   ]
 }
