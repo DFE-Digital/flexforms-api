@@ -1,6 +1,5 @@
-using GovUK.Dfe.CoreLibs.Caching.Helpers;
 using GovUK.Dfe.CoreLibs.Caching.Interfaces;
-using GovUK.Dfe.FlexForms.Application.Common;
+using GovUK.Dfe.FlexForms.Application.Templates.Queries;
 using GovUK.Dfe.FlexForms.Domain.Tenancy;
 
 namespace GovUK.Dfe.FlexForms.Application.Services;
@@ -11,29 +10,24 @@ namespace GovUK.Dfe.FlexForms.Application.Services;
 public interface ITemplateSchemaCacheInvalidator
 {
     /// <summary>
-    /// Removes all principal-scoped latest-schema cache entries for the template in the current tenant.
+    /// Removes the shared latest-schema cache entry for the template in the current tenant.
     /// </summary>
     Task InvalidateForTemplateAsync(Guid templateId, CancellationToken cancellationToken = default);
 }
 
 /// <inheritdoc />
 public sealed class TemplateSchemaCacheInvalidator(
-    IAdvancedRedisCacheService advancedRedisCacheService,
+    ICacheService<IRedisCacheType> cacheService,
     ITenantContextAccessor tenantContextAccessor) : ITemplateSchemaCacheInvalidator
 {
     /// <inheritdoc />
-    public async Task InvalidateForTemplateAsync(Guid templateId, CancellationToken cancellationToken = default)
+    public Task InvalidateForTemplateAsync(Guid templateId, CancellationToken cancellationToken = default)
     {
         if (templateId == Guid.Empty)
-            return;
+            return Task.CompletedTask;
 
-        // Matches GetLatestTemplateSchemaQueryHandler:
-        // TemplateSchema_PrincipalId_{hash(templateId)}_{principalId}
-        var templateHash = CacheKeyHelper.GenerateHashedCacheKey(templateId.ToString());
-        var pattern = TenantCacheKeyHelper.CreateTenantScopedKey(
-            tenantContextAccessor,
-            $"TemplateSchema_PrincipalId_{templateHash}_*");
-
-        await advancedRedisCacheService.RemoveByPatternAsync(pattern);
+        var cacheKey = GetLatestTemplateSchemaQueryHandler.BuildCacheKey(tenantContextAccessor, templateId);
+        cacheService.Remove(cacheKey);
+        return Task.CompletedTask;
     }
 }

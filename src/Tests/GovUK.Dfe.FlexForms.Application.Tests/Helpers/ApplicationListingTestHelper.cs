@@ -217,7 +217,6 @@ internal static class ApplicationListingTestHelper
 
         return new GetApplicationsByTemplateQueryHandler(
             httpContextAccessor,
-            userRepo,
             appRepo,
             permissionCheckerService,
             CreateApplicationRepository(),

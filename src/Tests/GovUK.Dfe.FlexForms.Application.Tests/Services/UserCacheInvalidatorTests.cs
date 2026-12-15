@@ -72,6 +72,24 @@ public class UserCacheInvalidatorTests
     }
 
     [Fact]
+    public async Task InvalidateApplicationListingsForUserAsync_ShouldNarrowTemplatePattern_WhenTemplateIdProvided()
+    {
+        var cacheService = Substitute.For<ICacheService<IRedisCacheType>>();
+        var advancedRedisCacheService = Substitute.For<IAdvancedRedisCacheService>();
+        var tenantContextAccessor = Substitute.For<ITenantContextAccessor>();
+        tenantContextAccessor.CurrentTenant.Returns(
+            new TenantConfiguration(Guid.NewGuid(), "TestTenant", new ConfigurationBuilder().Build(), []));
+
+        var templateId = Guid.NewGuid();
+        var invalidator = new UserCacheInvalidator(cacheService, advancedRedisCacheService, tenantContextAccessor);
+
+        await invalidator.InvalidateApplicationListingsForUserAsync("user@example.com", null, CancellationToken.None, templateId);
+
+        await advancedRedisCacheService.Received(1).RemoveByPatternAsync(
+            Arg.Is<string>(p => p.Contains($"Applications_ByTemplate_{templateId}_*")));
+    }
+
+    [Fact]
     public async Task InvalidateTenantUserClaimsAsync_ShouldRemoveAllTenantPermissionCachePatterns()
     {
         var cacheService = Substitute.For<ICacheService<IRedisCacheType>>();

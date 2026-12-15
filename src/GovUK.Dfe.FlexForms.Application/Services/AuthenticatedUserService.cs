@@ -32,7 +32,7 @@ public sealed class AuthenticatedUserService(
         User? dbUser;
         if (principalId.Contains('@'))
         {
-            dbUser = await (new GetUserByEmailQueryObject(principalId))
+            dbUser = await (new GetUserByEmailQueryObject(principalId, includeRole: false))
                 .Apply(userRepo.Query().AsNoTracking())
                 .FirstOrDefaultAsync(cancellationToken);
         }

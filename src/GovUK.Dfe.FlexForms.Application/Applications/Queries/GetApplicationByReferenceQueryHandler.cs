@@ -33,15 +33,19 @@ public sealed class GetApplicationByReferenceQueryHandler(
             if (httpContext?.User is not ClaimsPrincipal user || !user.Identity?.IsAuthenticated == true)
                 return Result<ApplicationDto>.Forbid("Not authenticated");
 
-            var dto = await new GetApplicationByReferenceDtoQueryObject(request.ApplicationReference, request.IncludeSchema)
-                .Apply(applicationRepo.Query())
+            var projection = await new GetApplicationByReferenceDtoQueryObject(request.ApplicationReference, request.IncludeSchema)
+                .ApplyWithOwnership(applicationRepo.Query())
                 .FirstOrDefaultAsync(cancellationToken);
 
-            if (dto is null)
+            if (projection is null)
                 return Result<ApplicationDto>.NotFound("Application not found");
+
+            var dto = projection.Application;
 
             if (!await tenantPermissionFilter.ApplicationBelongsToCurrentTenantAsync(
                     dto.ApplicationId,
+                    dto.TemplateSchema?.TemplateId ?? Guid.Empty,
+                    projection.TemplateOwnerTenantId,
                     cancellationToken))
             {
                 return Result<ApplicationDto>.Forbid("Application does not belong to the current tenant");

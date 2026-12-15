@@ -66,7 +66,8 @@ public enum AppendResponseOutcome
 public sealed record AppendResponseResult(
     AppendResponseOutcome Outcome,
     string? ApplicationReference = null,
-    ApplicationResponse? Response = null);
+    ApplicationResponse? Response = null,
+    TemplateId? TemplateId = null);
 
 public enum ApplicationLifecycleOutcome
 {

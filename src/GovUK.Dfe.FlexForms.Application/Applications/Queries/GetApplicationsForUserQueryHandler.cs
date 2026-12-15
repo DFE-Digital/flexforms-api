@@ -57,7 +57,7 @@ public sealed class GetApplicationsForUserQueryHandler(
             var searchKey = request.Search?.ToCacheKeySuffix() ?? "";
             var emailCacheKey = requestedEmail.ToLowerInvariant();
             var baseCacheKey =
-                $"Applications_ForUser_{CacheKeyHelper.GenerateHashedCacheKey(emailCacheKey)}_t{request.TemplateId}_{searchKey}_p{request.PageNumber}_ps{request.PageSize}_adm{(isAdmin ? 1 : 0)}";
+                $"Applications_ForUser_{CacheKeyHelper.GenerateHashedCacheKey(emailCacheKey)}_t{request.TemplateId}_{searchKey}_p{request.PageNumber}_ps{request.PageSize}_adm{(isAdmin ? 1 : 0)}_inc{(request.IncludeSchema ? 1 : 0)}";
             var cacheKey = TenantCacheKeyHelper.CreateTenantScopedKey(tenantContextAccessor, baseCacheKey);
             var methodName = nameof(GetApplicationsForUserQueryHandler);
 

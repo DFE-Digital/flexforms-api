@@ -41,7 +41,7 @@ Documented in README; implementation in `Program.cs`:
 1. Forwarded headers
 2. `TenantResolutionMiddleware` (`Api/Middleware/TenantResolutionMiddleware.cs`)
 3. CORS / security headers
-4. Correlation id (CoreLibs)
+4. Correlation id (CoreLibs) → `RequestTimingMiddleware` → Response compression (`Brotli`/`Gzip`, `/v1/*` only — never cookie-authenticated `/hubs/*`)
 5. Global exception handler
 6. Routing → Authentication → Authorization
 7. `RequestTelemetryEnrichmentMiddleware`

@@ -25,6 +25,8 @@ public class GetApplicationByReferenceQueryHandlerTests
         var filter = Substitute.For<ITenantPermissionFilter>();
         filter.ApplicationBelongsToCurrentTenantAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
             .Returns(belongsToTenant);
+        filter.ApplicationBelongsToCurrentTenantAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<Guid?>(), Arg.Any<CancellationToken>())
+            .Returns(belongsToTenant);
         return filter;
     }
 

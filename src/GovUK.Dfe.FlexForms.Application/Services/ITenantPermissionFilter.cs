@@ -20,4 +20,14 @@ public interface ITenantPermissionFilter
     Task<bool> ApplicationBelongsToCurrentTenantAsync(
         Guid applicationId,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Returns true when an application whose template ownership was already projected belongs to the current tenant,
+    /// avoiding a second database query against Applications.
+    /// </summary>
+    Task<bool> ApplicationBelongsToCurrentTenantAsync(
+        Guid applicationId,
+        Guid templateId,
+        Guid? ownerTenantId,
+        CancellationToken cancellationToken = default);
 }

@@ -25,18 +25,52 @@ public sealed class TenantTemplateCatalogue(
 
         // Configured mappings are claimable only when the template exists and is legacy
         // (TenantId null) or owned by this tenant. Foreign TenantId GUIDs are ignored.
+        // Fetch both tenant-owned templates and configured candidate templates in a single SQL query.
         var fromConfig = ReadConfiguredTemplateIds(tenant);
-        var claimableFromConfig = await FilterClaimableConfiguredIdsAsync(
-            fromConfig,
-            tenant.Id,
-            tenant.Name,
-            cancellationToken);
+        var configuredIdSet = fromConfig.ToHashSet();
 
-        var ownedTemplateIds = await templateRepository.Query()
-            .AsNoTracking()
-            .Where(template => template.TenantId == tenant.Id && template.Id != null)
-            .Select(template => template.Id!)
-            .ToListAsync(cancellationToken);
+        var candidateRows = configuredIdSet.Count == 0
+            ? await templateRepository.Query()
+                .AsNoTracking()
+                .Where(t => t.Id != null && t.TenantId == tenant.Id)
+                .Select(t => new { Id = t.Id!, t.TenantId })
+                .ToListAsync(cancellationToken)
+            : await templateRepository.Query()
+                .AsNoTracking()
+                .Where(t => t.Id != null && (t.TenantId == tenant.Id || configuredIdSet.Contains(t.Id)))
+                .Select(t => new { Id = t.Id!, t.TenantId })
+                .ToListAsync(cancellationToken);
+
+        var byId = candidateRows.ToDictionary(r => r.Id, r => r.TenantId);
+        var claimableFromConfig = new List<TemplateId>(fromConfig.Count);
+
+        foreach (var id in fromConfig)
+        {
+            if (!byId.TryGetValue(id, out var ownerTenantId))
+            {
+                logger.LogWarning(
+                    "Ignoring HostMappings/template GUID {TemplateId} for tenant {TenantName}: template not found in EA database.",
+                    id.Value,
+                    tenant.Name);
+                continue;
+            }
+
+            if (ownerTenantId is not null && ownerTenantId.Value != tenant.Id)
+            {
+                logger.LogWarning(
+                    "Ignoring HostMappings/template GUID {TemplateId} for tenant {TenantName}: owned by another tenant ({OwnerTenantId}).",
+                    id.Value,
+                    tenant.Name,
+                    ownerTenantId);
+                continue;
+            }
+
+            claimableFromConfig.Add(id);
+        }
+
+        var ownedTemplateIds = candidateRows
+            .Where(r => r.TenantId == tenant.Id)
+            .Select(r => r.Id);
 
         var tenantTemplateIds = claimableFromConfig
             .Concat(ownedTemplateIds)
@@ -59,53 +93,12 @@ public sealed class TenantTemplateCatalogue(
         return catalogue.Any(t => t == templateId);
     }
 
-    private async Task<IReadOnlyList<TemplateId>> FilterClaimableConfiguredIdsAsync(
-        IReadOnlyList<TemplateId> configuredIds,
-        Guid tenantId,
-        string tenantName,
-        CancellationToken cancellationToken)
-    {
-        if (configuredIds.Count == 0)
-            return Array.Empty<TemplateId>();
+    private IReadOnlyList<TemplateId> ReadConfiguredTemplateIds(TenantConfiguration tenant) =>
+        ReadConfiguredTemplateIds(tenant, logger);
 
-        var idSet = configuredIds.ToHashSet();
-        var rows = await templateRepository.Query()
-            .AsNoTracking()
-            .Where(t => t.Id != null && idSet.Contains(t.Id))
-            .Select(t => new { Id = t.Id!, t.TenantId })
-            .ToListAsync(cancellationToken);
-
-        var byId = rows.ToDictionary(r => r.Id, r => r.TenantId);
-        var claimable = new List<TemplateId>();
-
-        foreach (var id in configuredIds)
-        {
-            if (!byId.TryGetValue(id, out var ownerTenantId))
-            {
-                logger.LogWarning(
-                    "Ignoring HostMappings/template GUID {TemplateId} for tenant {TenantName}: template not found in EA database.",
-                    id.Value,
-                    tenantName);
-                continue;
-            }
-
-            if (ownerTenantId is not null && ownerTenantId.Value != tenantId)
-            {
-                logger.LogWarning(
-                    "Ignoring HostMappings/template GUID {TemplateId} for tenant {TenantName}: owned by another tenant ({OwnerTenantId}).",
-                    id.Value,
-                    tenantName,
-                    ownerTenantId);
-                continue;
-            }
-
-            claimable.Add(id);
-        }
-
-        return claimable;
-    }
-
-    private IReadOnlyList<TemplateId> ReadConfiguredTemplateIds(TenantConfiguration tenant)
+    internal static IReadOnlyList<TemplateId> ReadConfiguredTemplateIds(
+        TenantConfiguration tenant,
+        ILogger? logger = null)
     {
         var templateIds = new List<TemplateId>();
 
@@ -113,15 +106,17 @@ public sealed class TenantTemplateCatalogue(
             tenant,
             templateIds,
             "ApplicationTemplates:HostMappings",
-            "ApplicationTemplates:HostMappings");
+            "ApplicationTemplates:HostMappings",
+            logger);
         AddMappedIds(
             tenant,
             templateIds,
             "Template:HostMappings",
-            "Template:HostMappings");
+            "Template:HostMappings",
+            logger);
 
-        AddSingleId(tenant, templateIds, "ApplicationTemplates:TemplateId");
-        AddSingleId(tenant, templateIds, "Template:Id");
+        AddSingleId(tenant, templateIds, "ApplicationTemplates:TemplateId", logger);
+        AddSingleId(tenant, templateIds, "Template:Id", logger);
 
         return templateIds
             .Distinct()
@@ -129,11 +124,12 @@ public sealed class TenantTemplateCatalogue(
             .AsReadOnly();
     }
 
-    private void AddMappedIds(
+    private static void AddMappedIds(
         TenantConfiguration tenant,
         List<TemplateId> templateIds,
         string sectionPath,
-        string logLabel)
+        string logLabel,
+        ILogger? logger)
     {
         foreach (var child in tenant.Settings.GetSection(sectionPath).GetChildren())
         {
@@ -149,7 +145,7 @@ public sealed class TenantTemplateCatalogue(
                 continue;
             }
 
-            logger.LogWarning(
+            logger?.LogWarning(
                 "Ignoring invalid template GUID in {Section} for tenant {TenantName}. RawValue={RawValue}",
                 logLabel,
                 tenant.Name,
@@ -157,10 +153,11 @@ public sealed class TenantTemplateCatalogue(
         }
     }
 
-    private void AddSingleId(
+    private static void AddSingleId(
         TenantConfiguration tenant,
         List<TemplateId> templateIds,
-        string key)
+        string key,
+        ILogger? logger)
     {
         var value = tenant.Settings[key];
         if (string.IsNullOrWhiteSpace(value))
@@ -174,7 +171,7 @@ public sealed class TenantTemplateCatalogue(
             return;
         }
 
-        logger.LogWarning(
+        logger?.LogWarning(
             "Ignoring invalid template GUID in {Key} for tenant {TenantName}. RawValue={RawValue}",
             key,
             tenant.Name,

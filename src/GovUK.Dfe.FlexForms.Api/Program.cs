@@ -11,6 +11,8 @@ using GovUK.Dfe.CoreLibs.Messaging.Contracts.Messages.Events;
 using GovUK.Dfe.CoreLibs.Messaging.MassTransit.Extensions;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Cors.Infrastructure;
+using Microsoft.AspNetCore.ResponseCompression;
+using System.IO.Compression;
 using Microsoft.FeatureManagement;
 using NetEscapades.AspNetCore.SecurityHeaders;
 using Serilog;
@@ -55,6 +57,21 @@ namespace GovUK.Dfe.FlexForms.Api
                     .WriteTo.Console(GovUK.Dfe.FlexForms.Api.Telemetry.PiiMaskingTextFormatter.Create(
                         context.Configuration, context.HostingEnvironment));
             });
+
+            builder.Services.AddResponseCompression(options =>
+            {
+                // Applied only to Bearer-authenticated /v1/* paths below (never cookie-authenticated /hubs/*)
+                // so BREACH does not apply while large template schemas and application payloads compress.
+                options.EnableForHttps = true;
+                options.Providers.Add<BrotliCompressionProvider>();
+                options.Providers.Add<GzipCompressionProvider>();
+                options.MimeTypes = ResponseCompressionDefaults.MimeTypes.Concat(
+                    ["application/json", "application/problem+json"]);
+            });
+            builder.Services.Configure<BrotliCompressionProviderOptions>(options =>
+                options.Level = CompressionLevel.Fastest);
+            builder.Services.Configure<GzipCompressionProviderOptions>(options =>
+                options.Level = CompressionLevel.Fastest);
 
             builder.Services.AddControllers(opts =>
                 {
@@ -388,6 +405,9 @@ namespace GovUK.Dfe.FlexForms.Api
 
             app.UseCorrelationId();
             app.UseMiddleware<RequestTimingMiddleware>();
+            app.UseWhen(
+                static ctx => ctx.Request.Path.StartsWithSegments("/v1", StringComparison.OrdinalIgnoreCase),
+                static branch => branch.UseResponseCompression());
             app.UseGlobalExceptionHandler(options =>
             {
                 options.IncludeDetails = builder.Environment.IsDevelopment();

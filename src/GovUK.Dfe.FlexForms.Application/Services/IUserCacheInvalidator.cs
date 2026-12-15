@@ -28,10 +28,12 @@ public interface IUserCacheInvalidator
     /// <param name="email">The user's email address.</param>
     /// <param name="externalProviderId">The user's external provider identifier, when available.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
+    /// <param name="templateId">When known, narrows by-template listing invalidation to that single template.</param>
     Task InvalidateApplicationListingsForUserAsync(
         string? email,
         string? externalProviderId,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        Guid? templateId = null);
 
     /// <summary>
     /// Removes all tenant-scoped user permission caches (claims, GetMyPermissions queries, template permissions).

@@ -33,7 +33,6 @@ public sealed record GetApplicationsByTemplateQuery(
 /// </summary>
 public sealed class GetApplicationsByTemplateQueryHandler(
     IHttpContextAccessor httpContextAccessor,
-    IEaRepository<User> userRepo,
     IEaRepository<Domain.Entities.Application> appRepo,
     IPermissionCheckerService permissionCheckerService,
     IApplicationRepository applicationRepository,
@@ -59,11 +58,28 @@ public sealed class GetApplicationsByTemplateQueryHandler(
             if (string.IsNullOrEmpty(principalId))
                 return Result<PagedResult<ApplicationDto>>.Forbid("No user identifier");
 
-            var isAdmin = permissionCheckerService.IsAdmin();
             var templateId = new TemplateId(request.TemplateId);
+            if (!await tenantTemplateResolver.IsTemplateInCurrentTenantAsync(templateId, cancellationToken))
+                return Result<PagedResult<ApplicationDto>>.Forbid(
+                    "Template does not belong to the current tenant");
+
+            // Evaluate strictly against tenant-scoped JWT claims (current tenant Admin,
+            // platform SuperAdmin, or current tenant Application:Any:Read). Do not inspect
+            // global Users.RoleId or unscoped user.Permissions — those leak cross-tenant.
+            if (!permissionCheckerService.CanReadAllApplications())
+                return Result<PagedResult<ApplicationDto>>.Forbid(
+                    "User does not have permission to list all applications for this template");
+
+            var isAdmin = permissionCheckerService.IsAdmin();
+            if (!isAdmin && request.Search?.Status == ApplicationStatus.Deleted)
+            {
+                return Result<PagedResult<ApplicationDto>>.Success(
+                    ApplicationListingQueryBuilder.EmptyPagedResult(request.PageNumber, request.PageSize));
+            }
+
             var searchKey = request.Search?.ToCacheKeySuffix() ?? "";
             var baseCacheKey =
-                $"Applications_ByTemplate_{request.TemplateId}_{searchKey}_p{request.PageNumber}_ps{request.PageSize}_adm{(isAdmin ? 1 : 0)}_{CacheKeyHelper.GenerateHashedCacheKey(principalId)}_claimList";
+                $"Applications_ByTemplate_{request.TemplateId}_{searchKey}_p{request.PageNumber}_ps{request.PageSize}_adm{(isAdmin ? 1 : 0)}_inc{(request.IncludeSchema ? 1 : 0)}_claimList";
             var cacheKey = TenantCacheKeyHelper.CreateTenantScopedKey(tenantContextAccessor, baseCacheKey);
             var methodName = nameof(GetApplicationsByTemplateQueryHandler);
 
@@ -71,30 +87,6 @@ public sealed class GetApplicationsByTemplateQueryHandler(
                 cacheKey,
                 async () =>
                 {
-                    var userWithAuthorization = await ResolveUserWithAuthorizationAsync(
-                        principalId,
-                        cancellationToken);
-
-                    if (userWithAuthorization is null)
-                        return Result<PagedResult<ApplicationDto>>.Forbid("User not found");
-
-                    if (!await tenantTemplateResolver.IsTemplateInCurrentTenantAsync(templateId, cancellationToken))
-                        return Result<PagedResult<ApplicationDto>>.Forbid(
-                            "Template does not belong to the current tenant");
-
-                    // Evaluate strictly against tenant-scoped JWT claims (current tenant Admin,
-                    // platform SuperAdmin, or current tenant Application:Any:Read). Do not inspect
-                    // global Users.RoleId or unscoped user.Permissions — those leak cross-tenant.
-                    if (!permissionCheckerService.CanReadAllApplications())
-                        return Result<PagedResult<ApplicationDto>>.Forbid(
-                            "User does not have permission to list all applications for this template");
-
-                    if (!isAdmin && request.Search?.Status == ApplicationStatus.Deleted)
-                    {
-                        return Result<PagedResult<ApplicationDto>>.Success(
-                            ApplicationListingQueryBuilder.EmptyPagedResult(request.PageNumber, request.PageSize));
-                    }
-
                     var query = ApplicationListingQueryBuilder.BuildTemplateQuery(
                         appRepo,
                         templateId,
@@ -124,21 +116,5 @@ public sealed class GetApplicationsByTemplateQueryHandler(
         {
             return Result<PagedResult<ApplicationDto>>.Failure(e.ToString());
         }
-    }
-
-    private async Task<User?> ResolveUserWithAuthorizationAsync(
-        string principalId,
-        CancellationToken cancellationToken)
-    {
-        if (principalId.Contains('@'))
-        {
-            return await new GetUserWithAllPermissionsByEmailQueryObject(principalId)
-                .Apply(userRepo.Query().AsNoTracking())
-                .FirstOrDefaultAsync(cancellationToken);
-        }
-
-        return await new GetUserWithAllPermissionsByExternalIdQueryObject(principalId)
-            .Apply(userRepo.Query().AsNoTracking())
-            .FirstOrDefaultAsync(cancellationToken);
     }
 }

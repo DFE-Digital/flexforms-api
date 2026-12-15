@@ -29,6 +29,8 @@ public sealed class UserCacheInvalidator(
     {
         ArgumentNullException.ThrowIfNull(userId);
 
+        var tasks = new List<Task>();
+
         if (!string.IsNullOrWhiteSpace(email))
         {
             var normalizedEmail = email.Trim().ToLowerInvariant();
@@ -40,12 +42,12 @@ public sealed class UserCacheInvalidator(
             var emailListingPattern = TenantCacheKeyHelper.CreateTenantScopedKey(
                 tenantContextAccessor,
                 $"Applications_ForUser_{CacheKeyHelper.GenerateHashedCacheKey(normalizedEmail)}*");
-            await RemovePatternAsync(emailListingPattern);
+            tasks.Add(RemovePatternAsync(emailListingPattern));
 
             // Drop cached OBO JWTs so the next API call re-exchanges with the current role.
-            await InvalidateInternalTokensAsync(email.Trim());
+            tasks.Add(InvalidateInternalTokensAsync(email.Trim()));
             if (!string.Equals(email.Trim(), normalizedEmail, StringComparison.Ordinal))
-                await InvalidateInternalTokensAsync(normalizedEmail);
+                tasks.Add(InvalidateInternalTokensAsync(normalizedEmail));
         }
 
         var userIdHash = CacheKeyHelper.GenerateHashedCacheKey(userId.Value.ToString());
@@ -58,53 +60,63 @@ public sealed class UserCacheInvalidator(
             tenantContextAccessor,
             $"Template_Permissions_ByUiD_{userIdHash}"));
 
-        // Admin/template listings are principal-scoped; clear tenant template lists so create/update
-        // and permission changes are visible immediately.
-        await RemovePatternAsync(
+        // Clear tenant template lists so create/update and permission changes are visible immediately.
+        tasks.Add(RemovePatternAsync(
             TenantCacheKeyHelper.CreateTenantScopedKey(
                 tenantContextAccessor,
-                "Applications_ByTemplate_*"));
+                "Applications_ByTemplate_*")));
 
         if (!string.IsNullOrWhiteSpace(externalProviderId))
         {
             var externalIdListingPattern = TenantCacheKeyHelper.CreateTenantScopedKey(
                 tenantContextAccessor,
                 $"Applications_ForUserExternal_{CacheKeyHelper.GenerateHashedCacheKey(externalProviderId.Trim())}*");
-            await RemovePatternAsync(externalIdListingPattern);
+            tasks.Add(RemovePatternAsync(externalIdListingPattern));
 
-            await InvalidateInternalTokensAsync(externalProviderId.Trim());
+            tasks.Add(InvalidateInternalTokensAsync(externalProviderId.Trim()));
         }
+
+        await Task.WhenAll(tasks);
     }
 
     /// <inheritdoc />
     public async Task InvalidateApplicationListingsForUserAsync(
         string? email,
         string? externalProviderId,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        Guid? templateId = null)
     {
+        var tasks = new List<Task>(3);
+
         if (!string.IsNullOrWhiteSpace(email))
         {
             var normalizedEmail = email.Trim().ToLowerInvariant();
-            await RemovePatternAsync(TenantCacheKeyHelper.CreateTenantScopedKey(
+            tasks.Add(RemovePatternAsync(TenantCacheKeyHelper.CreateTenantScopedKey(
                 tenantContextAccessor,
-                $"Applications_ForUser_{CacheKeyHelper.GenerateHashedCacheKey(normalizedEmail)}*"));
+                $"Applications_ForUser_{CacheKeyHelper.GenerateHashedCacheKey(normalizedEmail)}*")));
         }
 
-        await RemovePatternAsync(
+        var byTemplatePattern = templateId.HasValue
+            ? $"Applications_ByTemplate_{templateId.Value}_*"
+            : "Applications_ByTemplate_*";
+
+        tasks.Add(RemovePatternAsync(
             TenantCacheKeyHelper.CreateTenantScopedKey(
                 tenantContextAccessor,
-                "Applications_ByTemplate_*"));
+                byTemplatePattern)));
 
         if (!string.IsNullOrWhiteSpace(externalProviderId))
         {
-            await RemovePatternAsync(TenantCacheKeyHelper.CreateTenantScopedKey(
+            tasks.Add(RemovePatternAsync(TenantCacheKeyHelper.CreateTenantScopedKey(
                 tenantContextAccessor,
-                $"Applications_ForUserExternal_{CacheKeyHelper.GenerateHashedCacheKey(externalProviderId.Trim())}*"));
+                $"Applications_ForUserExternal_{CacheKeyHelper.GenerateHashedCacheKey(externalProviderId.Trim())}*")));
         }
+
+        await Task.WhenAll(tasks);
     }
 
     /// <inheritdoc />
-    public async Task InvalidateApplicationListingsAsync(CancellationToken cancellationToken = default)
+    public Task InvalidateApplicationListingsAsync(CancellationToken cancellationToken = default)
     {
         var patterns = new[]
         {
@@ -113,15 +125,12 @@ public sealed class UserCacheInvalidator(
             "Applications_ForUserExternal_*"
         };
 
-        foreach (var suffix in patterns)
-        {
-            var pattern = TenantCacheKeyHelper.CreateTenantScopedKey(tenantContextAccessor, suffix);
-            await RemovePatternAsync(pattern);
-        }
+        return Task.WhenAll(patterns.Select(suffix =>
+            RemovePatternAsync(TenantCacheKeyHelper.CreateTenantScopedKey(tenantContextAccessor, suffix))));
     }
 
     /// <inheritdoc />
-    public async Task InvalidateTenantUserClaimsAsync(CancellationToken cancellationToken = default)
+    public Task InvalidateTenantUserClaimsAsync(CancellationToken cancellationToken = default)
     {
         // Web loads permissions via GetMyPermissions (Permissions_All_UserId_*), not UserClaims_* alone.
         // Clear every tenant-scoped permission cache so role changes apply on the next request.
@@ -132,11 +141,8 @@ public sealed class UserCacheInvalidator(
             "Template_Permissions_ByUiD_*"
         };
 
-        foreach (var suffix in patterns)
-        {
-            var pattern = TenantCacheKeyHelper.CreateTenantScopedKey(tenantContextAccessor, suffix);
-            await RemovePatternAsync(pattern);
-        }
+        return Task.WhenAll(patterns.Select(suffix =>
+            RemovePatternAsync(TenantCacheKeyHelper.CreateTenantScopedKey(tenantContextAccessor, suffix))));
     }
 
     private async Task RemovePatternAsync(string pattern)
