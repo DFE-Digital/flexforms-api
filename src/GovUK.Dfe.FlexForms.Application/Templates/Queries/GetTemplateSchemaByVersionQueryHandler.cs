@@ -76,20 +76,31 @@ public sealed class GetTemplateSchemaByVersionQueryHandler(
 
             var trimmedVersion = request.VersionNumber.Trim();
 
-            Task<Result<TemplateSchemaDto>> FetchVersionAsync() =>
+            Task<TemplateSchemaDto?> FetchVersionAsync() =>
                 LoadVersionAsync(templateId, trimmedVersion, cancellationToken);
 
+            TemplateSchemaDto? dto;
             if (cacheService is null || tenantContextAccessor?.CurrentTenant is null)
-                return await FetchVersionAsync();
+            {
+                dto = await FetchVersionAsync();
+            }
+            else
+            {
+                var cacheKey = TenantCacheKeyHelper.CreateTenantScopedKey(
+                    tenantContextAccessor,
+                    $"TemplateSchema_Version_{CacheKeyHelper.GenerateHashedCacheKey($"{request.TemplateId}:{trimmedVersion}")}");
 
-            var cacheKey = TenantCacheKeyHelper.CreateTenantScopedKey(
-                tenantContextAccessor,
-                $"TemplateSchema_Version_{CacheKeyHelper.GenerateHashedCacheKey($"{request.TemplateId}:{trimmedVersion}")}");
+                // Cache TemplateSchemaDto? (not Result<T>) so missing versions return null
+                // and are never stored in Redis (preventing stale 404s after publication).
+                dto = await cacheService.GetOrAddAsync(
+                    cacheKey,
+                    FetchVersionAsync,
+                    nameof(GetTemplateSchemaByVersionQueryHandler));
+            }
 
-            return await cacheService.GetOrAddAsync(
-                cacheKey,
-                FetchVersionAsync,
-                nameof(GetTemplateSchemaByVersionQueryHandler));
+            return dto is null
+                ? Result<TemplateSchemaDto>.NotFound("Template version not found")
+                : Result<TemplateSchemaDto>.Success(dto);
         }
         catch (Exception ex)
         {
@@ -97,7 +108,7 @@ public sealed class GetTemplateSchemaByVersionQueryHandler(
         }
     }
 
-    private async Task<Result<TemplateSchemaDto>> LoadVersionAsync(
+    private async Task<TemplateSchemaDto?> LoadVersionAsync(
         TemplateId templateId,
         string versionNumber,
         CancellationToken cancellationToken)
@@ -107,14 +118,14 @@ public sealed class GetTemplateSchemaByVersionQueryHandler(
             .FirstOrDefaultAsync(cancellationToken);
 
         if (version is null)
-            return Result<TemplateSchemaDto>.NotFound("Template version not found");
+            return null;
 
-        return Result<TemplateSchemaDto>.Success(new TemplateSchemaDto
+        return new TemplateSchemaDto
         {
             TemplateId = version.TemplateId.Value,
             TemplateVersionId = version.Id!.Value,
             VersionNumber = version.VersionNumber,
             JsonSchema = version.JsonSchema
-        });
+        };
     }
 }

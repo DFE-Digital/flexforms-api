@@ -93,7 +93,12 @@ public sealed class TenantTemplateCatalogue(
         return catalogue.Any(t => t == templateId);
     }
 
-    private IReadOnlyList<TemplateId> ReadConfiguredTemplateIds(TenantConfiguration tenant)
+    private IReadOnlyList<TemplateId> ReadConfiguredTemplateIds(TenantConfiguration tenant) =>
+        ReadConfiguredTemplateIds(tenant, logger);
+
+    internal static IReadOnlyList<TemplateId> ReadConfiguredTemplateIds(
+        TenantConfiguration tenant,
+        ILogger? logger = null)
     {
         var templateIds = new List<TemplateId>();
 
@@ -101,15 +106,17 @@ public sealed class TenantTemplateCatalogue(
             tenant,
             templateIds,
             "ApplicationTemplates:HostMappings",
-            "ApplicationTemplates:HostMappings");
+            "ApplicationTemplates:HostMappings",
+            logger);
         AddMappedIds(
             tenant,
             templateIds,
             "Template:HostMappings",
-            "Template:HostMappings");
+            "Template:HostMappings",
+            logger);
 
-        AddSingleId(tenant, templateIds, "ApplicationTemplates:TemplateId");
-        AddSingleId(tenant, templateIds, "Template:Id");
+        AddSingleId(tenant, templateIds, "ApplicationTemplates:TemplateId", logger);
+        AddSingleId(tenant, templateIds, "Template:Id", logger);
 
         return templateIds
             .Distinct()
@@ -117,11 +124,12 @@ public sealed class TenantTemplateCatalogue(
             .AsReadOnly();
     }
 
-    private void AddMappedIds(
+    private static void AddMappedIds(
         TenantConfiguration tenant,
         List<TemplateId> templateIds,
         string sectionPath,
-        string logLabel)
+        string logLabel,
+        ILogger? logger)
     {
         foreach (var child in tenant.Settings.GetSection(sectionPath).GetChildren())
         {
@@ -137,7 +145,7 @@ public sealed class TenantTemplateCatalogue(
                 continue;
             }
 
-            logger.LogWarning(
+            logger?.LogWarning(
                 "Ignoring invalid template GUID in {Section} for tenant {TenantName}. RawValue={RawValue}",
                 logLabel,
                 tenant.Name,
@@ -145,10 +153,11 @@ public sealed class TenantTemplateCatalogue(
         }
     }
 
-    private void AddSingleId(
+    private static void AddSingleId(
         TenantConfiguration tenant,
         List<TemplateId> templateIds,
-        string key)
+        string key,
+        ILogger? logger)
     {
         var value = tenant.Settings[key];
         if (string.IsNullOrWhiteSpace(value))
@@ -162,7 +171,7 @@ public sealed class TenantTemplateCatalogue(
             return;
         }
 
-        logger.LogWarning(
+        logger?.LogWarning(
             "Ignoring invalid template GUID in {Key} for tenant {TenantName}. RawValue={RawValue}",
             key,
             tenant.Name,

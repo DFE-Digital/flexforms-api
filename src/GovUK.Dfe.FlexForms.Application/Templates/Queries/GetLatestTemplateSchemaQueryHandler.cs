@@ -69,7 +69,9 @@ public sealed class GetLatestTemplateSchemaQueryHandler(
             var cacheKey = BuildCacheKey(tenantContextAccessor, request.TemplateId);
             var methodName = nameof(GetLatestTemplateSchemaQueryHandler);
 
-            return await cacheService.GetOrAddAsync(
+            // Cache TemplateSchemaDto? (not Result<T>) so a template with no versions yet
+            // returns null and is never cached as a stale 404.
+            var dto = await cacheService.GetOrAddAsync<TemplateSchemaDto?>(
                 cacheKey,
                 async () =>
                 {
@@ -78,17 +80,21 @@ public sealed class GetLatestTemplateSchemaQueryHandler(
                         .FirstOrDefaultAsync(cancellationToken);
 
                     if (latest is null)
-                        return Result<TemplateSchemaDto>.NotFound("Template version not found");
+                        return null;
 
-                    return Result<TemplateSchemaDto>.Success(new TemplateSchemaDto
+                    return new TemplateSchemaDto
                     {
                         VersionNumber = latest.VersionNumber,
                         JsonSchema = latest.JsonSchema,
                         TemplateId = latest.TemplateId.Value,
                         TemplateVersionId = latest.Id!.Value
-                    });
+                    };
                 },
                 methodName);
+
+            return dto is null
+                ? Result<TemplateSchemaDto>.NotFound("Template version not found")
+                : Result<TemplateSchemaDto>.Success(dto);
         }
         catch (Exception e)
         {

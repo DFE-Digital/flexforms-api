@@ -1,3 +1,4 @@
+using GovUK.Dfe.CoreLibs.Caching.Helpers;
 using GovUK.Dfe.CoreLibs.Caching.Interfaces;
 using GovUK.Dfe.FlexForms.Application.Common;
 using GovUK.Dfe.FlexForms.Domain.Tenancy;
@@ -18,14 +19,32 @@ public interface ITenantTemplateCatalogueCacheInvalidator
 
 /// <summary>
 /// Caching decorator around <see cref="TenantTemplateCatalogue"/> that stores each tenant's
-/// resolved template IDs in Redis under a tenant-scoped key.
+/// resolved template IDs in Redis under a tenant-scoped key fingerprinted by the tenant's
+/// configured template/host mappings so any mapping update takes effect immediately on refresh.
 /// </summary>
 public sealed class CachedTenantTemplateCatalogue(
     TenantTemplateCatalogue inner,
     ICacheService<IRedisCacheType> cacheService,
     ITenantContextAccessor tenantContextAccessor) : ITenantTemplateCatalogue
 {
-    internal const string CacheKeySuffix = "TenantTemplateCatalogue";
+    internal const string CacheKeyPrefix = "TenantTemplateCatalogue";
+
+    internal static string BuildCacheKey(ITenantContextAccessor tenantContextAccessor)
+    {
+        var tenant = tenantContextAccessor.CurrentTenant;
+        var configuredIds = tenant is null
+            ? Array.Empty<TemplateId>()
+            : TenantTemplateCatalogue.ReadConfiguredTemplateIds(tenant);
+
+        var fingerprint = configuredIds.Count == 0
+            ? "none"
+            : CacheKeyHelper.GenerateHashedCacheKey(
+                string.Join(',', configuredIds.Select(id => id.Value.ToString("N")).OrderBy(s => s, StringComparer.Ordinal)));
+
+        return TenantCacheKeyHelper.CreateTenantScopedKey(
+            tenantContextAccessor,
+            $"{CacheKeyPrefix}_{fingerprint}");
+    }
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<TemplateId>> GetTemplateIdsAsync(CancellationToken cancellationToken = default)
@@ -33,7 +52,7 @@ public sealed class CachedTenantTemplateCatalogue(
         if (tenantContextAccessor.CurrentTenant is null)
             return await inner.GetTemplateIdsAsync(cancellationToken);
 
-        var cacheKey = TenantCacheKeyHelper.CreateTenantScopedKey(tenantContextAccessor, CacheKeySuffix);
+        var cacheKey = BuildCacheKey(tenantContextAccessor);
 
         var guids = await cacheService.GetOrAddAsync(
             cacheKey,
@@ -68,9 +87,7 @@ public sealed class TenantTemplateCatalogueCacheInvalidator(
         if (tenantContextAccessor.CurrentTenant is null)
             return;
 
-        var cacheKey = TenantCacheKeyHelper.CreateTenantScopedKey(
-            tenantContextAccessor,
-            CachedTenantTemplateCatalogue.CacheKeySuffix);
+        var cacheKey = CachedTenantTemplateCatalogue.BuildCacheKey(tenantContextAccessor);
         cacheService.Remove(cacheKey);
     }
 }

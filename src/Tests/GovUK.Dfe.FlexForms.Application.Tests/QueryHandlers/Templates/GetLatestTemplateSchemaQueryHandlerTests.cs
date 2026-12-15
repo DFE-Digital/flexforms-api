@@ -50,8 +50,8 @@ public class GetLatestTemplateSchemaQueryHandlerTests
         permissionCheckerService.HasPermission(ResourceType.Template, templateId.ToString(), AccessType.Read)
             .Returns(true);
 
-        cacheService.GetOrAddAsync(Arg.Any<string>(), Arg.Any<Func<Task<Result<TemplateSchemaDto>>>>(), nameof(GetLatestTemplateSchemaQueryHandler))
-            .Returns(call => call.Arg<Func<Task<Result<TemplateSchemaDto>>>>()());
+        cacheService.GetOrAddAsync(Arg.Any<string>(), Arg.Any<Func<Task<TemplateSchemaDto?>>>(), nameof(GetLatestTemplateSchemaQueryHandler))
+            .Returns(call => call.Arg<Func<Task<TemplateSchemaDto?>>>()());
 
         var handler = CreateHandler(httpContextAccessor, versionRepo, permissionCheckerService, cacheService);
 
@@ -95,8 +95,8 @@ public class GetLatestTemplateSchemaQueryHandlerTests
         permissionCheckerService.HasPermission(ResourceType.Template, templateId.ToString(), AccessType.Read)
             .Returns(true);
 
-        cacheService.GetOrAddAsync(Arg.Any<string>(), Arg.Any<Func<Task<Result<TemplateSchemaDto>>>>(), nameof(GetLatestTemplateSchemaQueryHandler))
-            .Returns(call => call.Arg<Func<Task<Result<TemplateSchemaDto>>>>()());
+        cacheService.GetOrAddAsync(Arg.Any<string>(), Arg.Any<Func<Task<TemplateSchemaDto?>>>(), nameof(GetLatestTemplateSchemaQueryHandler))
+            .Returns(call => call.Arg<Func<Task<TemplateSchemaDto?>>>()());
 
         var handler = CreateHandler(httpContextAccessor, versionRepo, permissionCheckerService, cacheService);
 
@@ -184,7 +184,7 @@ public class GetLatestTemplateSchemaQueryHandlerTests
         // Assert
         Assert.False(result.IsSuccess);
         Assert.Equal("User does not have permission to read this template", result.Error);
-        await cacheService.DidNotReceiveWithAnyArgs().GetOrAddAsync<Result<TemplateSchemaDto>>(default!, default!, default!);
+        await cacheService.DidNotReceiveWithAnyArgs().GetOrAddAsync<TemplateSchemaDto?>(default!, default!, default!);
     }
 
     [Theory]
@@ -208,8 +208,8 @@ public class GetLatestTemplateSchemaQueryHandlerTests
         permissionCheckerService.HasPermission(ResourceType.Template, templateId.ToString(), AccessType.Read)
             .Returns(true);
 
-        cacheService.GetOrAddAsync(Arg.Any<string>(), Arg.Any<Func<Task<Result<TemplateSchemaDto>>>>(), nameof(GetLatestTemplateSchemaQueryHandler))
-            .Returns(Result<TemplateSchemaDto>.Success(templateSchema));
+        cacheService.GetOrAddAsync(Arg.Any<string>(), Arg.Any<Func<Task<TemplateSchemaDto?>>>(), nameof(GetLatestTemplateSchemaQueryHandler))
+            .Returns(templateSchema);
 
         var handler = CreateHandler(httpContextAccessor, versionRepo, permissionCheckerService, cacheService);
 
@@ -242,7 +242,7 @@ public class GetLatestTemplateSchemaQueryHandlerTests
         permissionCheckerService.HasPermission(ResourceType.Template, templateId.ToString(), AccessType.Read)
             .Returns(true);
 
-        cacheService.GetOrAddAsync(Arg.Any<string>(), Arg.Any<Func<Task<Result<TemplateSchemaDto>>>>(), Arg.Any<string>())
+        cacheService.GetOrAddAsync(Arg.Any<string>(), Arg.Any<Func<Task<TemplateSchemaDto?>>>(), Arg.Any<string>())
             .Throws(new Exception("Boom"));
 
         var handler = CreateHandler(httpContextAccessor, versionRepo, permissionCheckerService, cacheService);

@@ -1,5 +1,4 @@
 using GovUK.Dfe.CoreLibs.Caching.Interfaces;
-using GovUK.Dfe.FlexForms.Application.Common;
 using GovUK.Dfe.FlexForms.Application.Services;
 using GovUK.Dfe.FlexForms.Domain.Entities;
 using GovUK.Dfe.FlexForms.Domain.Interfaces.Repositories;
@@ -16,6 +15,7 @@ public class CachedTenantTemplateCatalogueTests
 {
     private static readonly Guid TenantId = Guid.Parse("11111111-1111-4111-8111-111111111111");
     private static readonly Guid TemplateGuid = Guid.Parse("a0000000-0000-4000-8000-000000000001");
+    private static readonly Guid LegacyTemplateGuid = Guid.Parse("a0000000-0000-4000-8000-000000000002");
 
     [Fact]
     public async Task GetTemplateIdsAsync_ReturnsCachedTemplateIds_WithoutQueryingInnerRepository()
@@ -25,7 +25,7 @@ public class CachedTenantTemplateCatalogueTests
         var inner = new TenantTemplateCatalogue(templateRepo, tenantAccessor, NullLogger<TenantTemplateCatalogue>.Instance);
 
         var cache = Substitute.For<ICacheService<IRedisCacheType>>();
-        var expectedKey = TenantCacheKeyHelper.CreateTenantScopedKey(tenantAccessor, CachedTenantTemplateCatalogue.CacheKeySuffix);
+        var expectedKey = CachedTenantTemplateCatalogue.BuildCacheKey(tenantAccessor);
         cache.GetOrAddAsync(expectedKey, Arg.Any<Func<Task<List<Guid>>>>(), nameof(CachedTenantTemplateCatalogue))
             .Returns(new List<Guid> { TemplateGuid });
 
@@ -64,6 +64,21 @@ public class CachedTenantTemplateCatalogueTests
     }
 
     [Fact]
+    public void BuildCacheKey_ChangesImmediately_WhenHostMappingsChange()
+    {
+        var withMapping = CreateTenantAccessor(new Dictionary<string, string?>
+        {
+            ["ApplicationTemplates:HostMappings:Legacy"] = LegacyTemplateGuid.ToString()
+        });
+        var withoutMapping = CreateTenantAccessor();
+
+        var keyWithMapping = CachedTenantTemplateCatalogue.BuildCacheKey(withMapping);
+        var keyWithoutMapping = CachedTenantTemplateCatalogue.BuildCacheKey(withoutMapping);
+
+        Assert.NotEqual(keyWithMapping, keyWithoutMapping);
+    }
+
+    [Fact]
     public void InvalidateForCurrentTenant_RemovesTenantScopedCatalogueKey()
     {
         var tenantAccessor = CreateTenantAccessor();
@@ -72,17 +87,17 @@ public class CachedTenantTemplateCatalogueTests
 
         invalidator.InvalidateForCurrentTenant();
 
-        var expectedKey = TenantCacheKeyHelper.CreateTenantScopedKey(tenantAccessor, CachedTenantTemplateCatalogue.CacheKeySuffix);
+        var expectedKey = CachedTenantTemplateCatalogue.BuildCacheKey(tenantAccessor);
         cache.Received(1).Remove(expectedKey);
     }
 
-    private static ITenantContextAccessor CreateTenantAccessor()
+    private static ITenantContextAccessor CreateTenantAccessor(Dictionary<string, string?>? settings = null)
     {
         var accessor = Substitute.For<ITenantContextAccessor>();
         accessor.CurrentTenant.Returns(new TenantConfiguration(
             TenantId,
             "TestTenant",
-            new ConfigurationBuilder().Build(),
+            new ConfigurationBuilder().AddInMemoryCollection(settings ?? []).Build(),
             []));
         return accessor;
     }
