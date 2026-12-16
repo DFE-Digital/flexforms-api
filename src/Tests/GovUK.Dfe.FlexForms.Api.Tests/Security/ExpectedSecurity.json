@@ -589,6 +589,31 @@
       "Controller": "PlatformLedgerController",
       "Action": "CreateLedgerTenantHandoff",
       "ExpectedSecurity": "Authorize: Policy=TenantAdminUser"
+    },
+    {
+      "Controller": "PlatformLedgerController",
+      "Action": "GetLedgerMessaging",
+      "ExpectedSecurity": "Authorize: Policy=TenantAdminUser"
+    },
+    {
+      "Controller": "PlatformLedgerController",
+      "Action": "GetLedgerServices",
+      "ExpectedSecurity": "Authorize: Policy=TenantAdminUser"
+    },
+    {
+      "Controller": "PlatformLedgerController",
+      "Action": "GetLedgerExceptions",
+      "ExpectedSecurity": "Authorize: Policy=TenantAdminUser"
+    },
+    {
+      "Controller": "PlatformLedgerController",
+      "Action": "GetLedgerConfigChanges",
+      "ExpectedSecurity": "Authorize: Policy=TenantAdminUser"
+    },
+    {
+      "Controller": "PlatformLedgerController",
+      "Action": "GetLedgerTenantReportingExport",
+      "ExpectedSecurity": "Authorize: Policy=TenantAdminUser"
     }
   ]
 }

@@ -3569,6 +3569,306 @@
         }
       }
     },
+    "/v1/admin/platform/ledger/messaging": {
+      "get": {
+        "tags": [
+          "PlatformLedger"
+        ],
+        "summary": "Service Bus topics used by FlexForms: each subscription's active and dead-letter counts and, when Azure Monitor\nis set up, messages published and delivered per hour for 24 hours. Never reads message bodies.",
+        "operationId": "PlatformLedger_GetLedgerMessaging",
+        "parameters": [
+          {
+            "name": "refresh",
+            "in": "query",
+            "schema": {
+              "type": "boolean",
+              "nullable": true
+            },
+            "x-position": 1
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Service Bus topics.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LedgerMessagingDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - interactive SuperAdmin required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExceptionResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/platform/ledger/services": {
+      "get": {
+        "tags": [
+          "PlatformLedger"
+        ],
+        "summary": "Health of the services the platform links to (API, Web, Prism, file scanner, ClamAV, Redis, Service Bus and any\nconfigured extras): a health check where one is set up, and each service's last hour in Application Insights.",
+        "operationId": "PlatformLedger_GetLedgerServices",
+        "parameters": [
+          {
+            "name": "refresh",
+            "in": "query",
+            "schema": {
+              "type": "boolean",
+              "nullable": true
+            },
+            "x-position": 1
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Linked services.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LedgerServicesDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - interactive SuperAdmin required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExceptionResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/platform/ledger/exceptions": {
+      "get": {
+        "tags": [
+          "PlatformLedger"
+        ],
+        "summary": "Exceptions across the configured Application Insights resources for 1h, 24h (default) or 7d:\na count per bucket, the most frequent problems and the latest 50, each with an Azure portal link.",
+        "operationId": "PlatformLedger_GetLedgerExceptions",
+        "parameters": [
+          {
+            "name": "range",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            },
+            "x-position": 1
+          },
+          {
+            "name": "refresh",
+            "in": "query",
+            "schema": {
+              "type": "boolean",
+              "nullable": true
+            },
+            "x-position": 2
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Exceptions.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LedgerExceptionsDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid range.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExceptionResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - interactive SuperAdmin required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExceptionResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/platform/ledger/config-changes": {
+      "get": {
+        "tags": [
+          "PlatformLedger"
+        ],
+        "summary": "Tenant setting changes from the settings audit, newest first, with who made them. Optionally for one tenant and\nbetween two UTC days (inclusive, at most 366). take defaults to 100 (at most 500). Never values.",
+        "operationId": "PlatformLedger_GetLedgerConfigChanges",
+        "parameters": [
+          {
+            "name": "tenantId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "guid",
+              "nullable": true
+            },
+            "x-position": 1
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "nullable": true
+            },
+            "x-position": 2
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "nullable": true
+            },
+            "x-position": 3
+          },
+          {
+            "name": "take",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "nullable": true
+            },
+            "x-position": 4
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Setting changes.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LedgerConfigChangesDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid dates or take.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExceptionResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - interactive SuperAdmin required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExceptionResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Tenant not in the catalogue.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExceptionResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/platform/ledger/tenants/{tenantId}/reporting-export": {
+      "get": {
+        "tags": [
+          "PlatformLedger"
+        ],
+        "summary": "A tenant's reporting (Prism) export settings: its default for undecided fields and, per template, the resolved\ndefault and how many fields are allowed, denied or undecided. Read from reporting.",
+        "operationId": "PlatformLedger_GetLedgerTenantReportingExport",
+        "parameters": [
+          {
+            "name": "tenantId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          },
+          {
+            "name": "refresh",
+            "in": "query",
+            "schema": {
+              "type": "boolean",
+              "nullable": true
+            },
+            "x-position": 2
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Reporting export settings.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LedgerTenantExportDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - interactive SuperAdmin required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExceptionResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Tenant not in the catalogue.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExceptionResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/admin/platform/ledger/tenants/{tenantId}/handoff": {
       "post": {
         "tags": [
@@ -9909,6 +10209,557 @@
             "nullable": true
           },
           "oldestOutboxMessageUtc": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "error": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "LedgerMessagingDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "generatedAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "namespace": {
+            "type": "string",
+            "nullable": true
+          },
+          "queues": {
+            "$ref": "#/components/schemas/LedgerSourceStateDto"
+          },
+          "metrics": {
+            "$ref": "#/components/schemas/LedgerSourceStateDto"
+          },
+          "topics": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LedgerTopicDto"
+            }
+          }
+        }
+      },
+      "LedgerSourceStateDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "detail": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "LedgerTopicDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "purpose": {
+            "type": "string",
+            "nullable": true
+          },
+          "exists": {
+            "type": "boolean"
+          },
+          "scheduledMessages": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "sizeInBytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "lastAccessedUtc": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "published1h": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true
+          },
+          "published24h": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true
+          },
+          "delivered1h": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true
+          },
+          "delivered24h": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true
+          },
+          "publishedSeries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LedgerMetricPointDto"
+            }
+          },
+          "deliveredSeries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LedgerMetricPointDto"
+            }
+          },
+          "subscriptions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LedgerSubscriptionDto"
+            }
+          },
+          "status": {
+            "type": "string"
+          }
+        }
+      },
+      "LedgerMetricPointDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "bucketStartUtc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "value": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "LedgerSubscriptionDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "activeMessages": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "deadLetterMessages": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "transferDeadLetterMessages": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "totalMessages": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "lastAccessedUtc": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "status": {
+            "type": "string"
+          }
+        }
+      },
+      "LedgerServicesDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "generatedAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "services": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LedgerServiceDto"
+            }
+          },
+          "telemetry": {
+            "$ref": "#/components/schemas/LedgerSourceStateDto"
+          }
+        }
+      },
+      "LedgerServiceDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string",
+            "nullable": true
+          },
+          "status": {
+            "type": "string"
+          },
+          "detail": {
+            "type": "string",
+            "nullable": true
+          },
+          "latencyMs": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          },
+          "httpStatusCode": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          },
+          "version": {
+            "type": "string",
+            "nullable": true
+          },
+          "checkedAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "telemetry": {
+            "nullable": true,
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LedgerServiceTelemetryDto"
+              }
+            ]
+          }
+        }
+      },
+      "LedgerServiceTelemetryDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "requests": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "failedRequests": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "exceptions": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "lastSeenUtc": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          }
+        }
+      },
+      "LedgerExceptionsDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "generatedAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "range": {
+            "type": "string"
+          },
+          "fromUtc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "toUtc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LedgerSourceStateDto"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "series": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LedgerMetricPointDto"
+            }
+          },
+          "groups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LedgerExceptionGroupDto"
+            }
+          },
+          "recent": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LedgerExceptionDto"
+            }
+          }
+        }
+      },
+      "LedgerExceptionGroupDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "source": {
+            "type": "string"
+          },
+          "problemId": {
+            "type": "string",
+            "nullable": true
+          },
+          "type": {
+            "type": "string",
+            "nullable": true
+          },
+          "message": {
+            "type": "string",
+            "nullable": true
+          },
+          "count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "tenantNames": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "lastSeenUtc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "detailsUrl": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "LedgerExceptionDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "timestampUtc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "source": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string",
+            "nullable": true
+          },
+          "problemId": {
+            "type": "string",
+            "nullable": true
+          },
+          "type": {
+            "type": "string",
+            "nullable": true
+          },
+          "message": {
+            "type": "string",
+            "nullable": true
+          },
+          "operation": {
+            "type": "string",
+            "nullable": true
+          },
+          "operationId": {
+            "type": "string",
+            "nullable": true
+          },
+          "tenantId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "tenantName": {
+            "type": "string",
+            "nullable": true
+          },
+          "detailsUrl": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "LedgerConfigChangesDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "generatedAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "changes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LedgerConfigChangeDto"
+            }
+          },
+          "hasMore": {
+            "type": "boolean"
+          }
+        }
+      },
+      "LedgerConfigChangeDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "guid"
+          },
+          "tenantId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "tenantName": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string"
+          },
+          "target": {
+            "type": "string"
+          },
+          "action": {
+            "type": "string"
+          },
+          "actorEmail": {
+            "type": "string"
+          },
+          "changedAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "wasSecret": {
+            "type": "boolean"
+          },
+          "details": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "LedgerTenantExportDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "tenantId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "generatedAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "state": {
+            "$ref": "#/components/schemas/LedgerSourceStateDto"
+          },
+          "tenantDefaultMode": {
+            "type": "string",
+            "nullable": true
+          },
+          "tenantDefaultSet": {
+            "type": "string",
+            "nullable": true
+          },
+          "tenantDefaultDecidedBy": {
+            "type": "string",
+            "nullable": true
+          },
+          "tenantDefaultDecidedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "templates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LedgerExportTemplateDto"
+            }
+          }
+        }
+      },
+      "LedgerExportTemplateDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "templateId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "inReporting": {
+            "type": "boolean"
+          },
+          "policyVersion": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          },
+          "defaultMode": {
+            "type": "string",
+            "nullable": true
+          },
+          "defaultSource": {
+            "type": "string",
+            "nullable": true
+          },
+          "allowedFields": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "allowedByDefaultFields": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "deniedFields": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "unclassifiedFields": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "lastDecidedBy": {
+            "type": "string",
+            "nullable": true
+          },
+          "lastDecidedAt": {
             "type": "string",
             "format": "date-time",
             "nullable": true

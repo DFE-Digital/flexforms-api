@@ -423,6 +423,51 @@ namespace GovUK.Dfe.FlexForms.Api.Client.Contracts
 
         /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
         /// <summary>
+        /// Service Bus topics used by FlexForms: each subscription's active and dead-letter counts and, when Azure Monitor
+        /// <br/>is set up, messages published and delivered per hour for 24 hours. Never reads message bodies.
+        /// </summary>
+        /// <returns>Service Bus topics.</returns>
+        /// <exception cref="ExternalApplicationsException">A server side error occurred.</exception>
+        System.Threading.Tasks.Task<LedgerMessagingDto> GetLedgerMessagingAsync(bool? refresh = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken));
+
+        /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
+        /// <summary>
+        /// Health of the services the platform links to (API, Web, Prism, file scanner, ClamAV, Redis, Service Bus and any
+        /// <br/>configured extras): a health check where one is set up, and each service's last hour in Application Insights.
+        /// </summary>
+        /// <returns>Linked services.</returns>
+        /// <exception cref="ExternalApplicationsException">A server side error occurred.</exception>
+        System.Threading.Tasks.Task<LedgerServicesDto> GetLedgerServicesAsync(bool? refresh = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken));
+
+        /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
+        /// <summary>
+        /// Exceptions across the configured Application Insights resources for 1h, 24h (default) or 7d:
+        /// <br/>a count per bucket, the most frequent problems and the latest 50, each with an Azure portal link.
+        /// </summary>
+        /// <returns>Exceptions.</returns>
+        /// <exception cref="ExternalApplicationsException">A server side error occurred.</exception>
+        System.Threading.Tasks.Task<LedgerExceptionsDto> GetLedgerExceptionsAsync(string range = null, bool? refresh = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken));
+
+        /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
+        /// <summary>
+        /// Tenant setting changes from the settings audit, newest first, with who made them. Optionally for one tenant and
+        /// <br/>between two UTC days (inclusive, at most 366). take defaults to 100 (at most 500). Never values.
+        /// </summary>
+        /// <returns>Setting changes.</returns>
+        /// <exception cref="ExternalApplicationsException">A server side error occurred.</exception>
+        System.Threading.Tasks.Task<LedgerConfigChangesDto> GetLedgerConfigChangesAsync(System.Guid? tenantId = null, System.DateTime? from = null, System.DateTime? to = null, int? take = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken));
+
+        /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
+        /// <summary>
+        /// A tenant's reporting (Prism) export settings: its default for undecided fields and, per template, the resolved
+        /// <br/>default and how many fields are allowed, denied or undecided. Read from reporting.
+        /// </summary>
+        /// <returns>Reporting export settings.</returns>
+        /// <exception cref="ExternalApplicationsException">A server side error occurred.</exception>
+        System.Threading.Tasks.Task<LedgerTenantExportDto> GetLedgerTenantReportingExportAsync(System.Guid tenantId, bool? refresh = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken));
+
+        /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
+        /// <summary>
         /// Issues a single-use code that signs the calling SuperAdmin in to tenantId's site without
         /// <br/>that tenant's own sign-in. The code lasts about a minute and is redeemed by Web on the returned hostname at
         /// <br/>/platform-handoff. Audited. Returns code, hostname and expiresAtUtc.
