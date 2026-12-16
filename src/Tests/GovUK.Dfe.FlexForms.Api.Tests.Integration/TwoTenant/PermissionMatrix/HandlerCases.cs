@@ -150,6 +150,11 @@ public static class HandlerCases
         // Tenant A has no hostname in the matrix, so a SuperAdmin gets the handler's "no hostname" 400 (full flow: PlatformLedgerControllerTests).
         new("hand off to a tenant from the Ledger", "PlatformLedgerController.CreateLedgerTenantHandoff", Send("POST", $"v1/admin/platform/ledger/tenants/{A.Id}/handoff"), Codes((Principal.Admin, 403), (Principal.SuperAdmin, 400))),
         new("read the Ledger health", "PlatformLedgerController.GetLedgerPlatformHealth", Send("GET", "v1/admin/platform/ledger/health"), Codes((Principal.Admin, 403), (Principal.SuperAdmin, 200))),
+        new("read the Ledger Service Bus panel", "PlatformLedgerController.GetLedgerMessaging", Send("GET", "v1/admin/platform/ledger/messaging"), Codes((Principal.Admin, 403), (Principal.SuperAdmin, 200))),
+        new("read the Ledger services panel", "PlatformLedgerController.GetLedgerServices", Send("GET", "v1/admin/platform/ledger/services"), Codes((Principal.Admin, 403), (Principal.SuperAdmin, 200))),
+        new("read the Ledger exceptions", "PlatformLedgerController.GetLedgerExceptions", Send("GET", "v1/admin/platform/ledger/exceptions?range=24h"), Codes((Principal.Admin, 403), (Principal.SuperAdmin, 200))),
+        new("read the Ledger config changes", "PlatformLedgerController.GetLedgerConfigChanges", Send("GET", "v1/admin/platform/ledger/config-changes"), Codes((Principal.Admin, 403), (Principal.SuperAdmin, 200))),
+        new("read a tenant's reporting export on the Ledger", "PlatformLedgerController.GetLedgerTenantReportingExport", Send("GET", $"v1/admin/platform/ledger/tenants/{A.Id}/reporting-export"), Codes((Principal.Admin, 403), (Principal.SuperAdmin, 200))),
         new("read the event catalogue", "TenantAdminController.GetEventCatalogue", Send("GET", "v1/admin/tenants/event-catalogue"), Codes((Principal.Admin, 200), (Principal.SuperAdmin, 200))),
         new("read the settings cookbook", "TenantAdminController.GetCategoryCookbook", Send("GET", "v1/admin/tenants/settings/cookbook"), Codes((Principal.Admin, 200), (Principal.SuperAdmin, 200))),
         new("read the full settings", "TenantAdminController.GetTenantSettings", Send("GET", $"v1/admin/tenants/{A.Id}/settings"), Codes((Principal.Admin, 200), (Principal.SuperAdmin, 200))),
