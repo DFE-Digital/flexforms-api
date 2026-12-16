@@ -14,7 +14,35 @@ public interface IPlatformLedgerSnapshotSource
     /// Concurrent callers share one build.
     /// </summary>
     Task<PlatformLedgerSnapshot> GetAsync(TimeSpan maxAge, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Applications created and submitted per UTC day for every tenant between <paramref name="fromUtc"/>
+    /// (inclusive) and <paramref name="toUtcExclusive"/>, for a custom date range. Cached per range for
+    /// <paramref name="maxAge"/>; concurrent callers asking for the same range share one read.
+    /// </summary>
+    Task<LedgerActivity> GetActivityAsync(
+        DateTime fromUtc,
+        DateTime toUtcExclusive,
+        TimeSpan maxAge,
+        CancellationToken cancellationToken = default);
 }
+
+/// <summary>
+/// Daily application activity for a custom range. Tenants whose database could not be read are in
+/// <see cref="UnavailableTenantIds"/> and have no entry in <see cref="Tenants"/>.
+/// </summary>
+public sealed record LedgerActivity(
+    DateTimeOffset GeneratedAtUtc,
+    DateTime FromUtc,
+    DateTime ToUtcExclusive,
+    IReadOnlyDictionary<Guid, LedgerTenantActivity> Tenants,
+    IReadOnlyList<Guid> UnavailableTenantIds);
+
+/// <summary>Applications created, and submitted (by <c>LastModifiedOn</c>), per UTC day for one tenant.</summary>
+public sealed record LedgerTenantActivity(
+    Guid TenantId,
+    IReadOnlyList<LedgerBucketCount> CreatedByDay,
+    IReadOnlyList<LedgerBucketCount> SubmittedByDay);
 
 /// <summary>
 /// One point-in-time read of every tenant database.

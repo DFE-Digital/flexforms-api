@@ -389,11 +389,13 @@ namespace GovUK.Dfe.FlexForms.Api.Client.Contracts
 
         /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
         /// <summary>
-        /// Platform totals and an applications created/submitted series for a range (24h, 7d or 30d).
+        /// Platform totals and an applications created/submitted series for a range (24h, 7d or 30d), or for a
+        /// <br/>custom range of UTC days when from and to are given
+        /// <br/>(both inclusive, at most 366 days, daily points; the response's range is custom).
         /// </summary>
         /// <returns>Platform overview.</returns>
         /// <exception cref="ExternalApplicationsException">A server side error occurred.</exception>
-        System.Threading.Tasks.Task<LedgerOverviewDto> GetLedgerOverviewAsync(string range = null, bool? refresh = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken));
+        System.Threading.Tasks.Task<LedgerOverviewDto> GetLedgerOverviewAsync(string range = null, bool? refresh = null, System.DateTime? from = null, System.DateTime? to = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken));
 
         /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
         /// <summary>
@@ -418,6 +420,16 @@ namespace GovUK.Dfe.FlexForms.Api.Client.Contracts
         /// <returns>Platform health.</returns>
         /// <exception cref="ExternalApplicationsException">A server side error occurred.</exception>
         System.Threading.Tasks.Task<LedgerPlatformHealthDto> GetLedgerPlatformHealthAsync(bool? refresh = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken));
+
+        /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
+        /// <summary>
+        /// Issues a single-use code that signs the calling SuperAdmin in to tenantId's site without
+        /// <br/>that tenant's own sign-in. The code lasts about a minute and is redeemed by Web on the returned hostname at
+        /// <br/>/platform-handoff. Audited. Returns code, hostname and expiresAtUtc.
+        /// </summary>
+        /// <returns>Handoff code and the hostname to redeem it on.</returns>
+        /// <exception cref="ExternalApplicationsException">A server side error occurred.</exception>
+        System.Threading.Tasks.Task<System.Collections.Generic.Dictionary<string, string>> CreateLedgerTenantHandoffAsync(System.Guid tenantId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken));
 
     }
 
@@ -837,6 +849,16 @@ namespace GovUK.Dfe.FlexForms.Api.Client.Contracts
         /// <returns>Token exchanged successfully.</returns>
         /// <exception cref="ExternalApplicationsException">A server side error occurred.</exception>
         System.Threading.Tasks.Task<ExchangeTokenDto> ExchangeAsync(ExchangeTokenRequest request, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken));
+
+        /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
+        /// <summary>
+        /// Redeems a platform handoff code (issued from the Ledger) in the current tenant. Body: code and
+        /// <br/>hostname (the host the code was opened on). The code is consumed. Returns email,
+        /// <br/>name, assertion (the session's subject token for exchange) and expiresAtUtc.
+        /// </summary>
+        /// <returns>The SuperAdmin's handoff session.</returns>
+        /// <exception cref="ExternalApplicationsException">A server side error occurred.</exception>
+        System.Threading.Tasks.Task<System.Collections.Generic.Dictionary<string, string>> RedeemPlatformHandoffAsync(System.Collections.Generic.IDictionary<string, string> request, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken));
 
         /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
         /// <summary>

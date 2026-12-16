@@ -54,7 +54,7 @@ GET `Templates` (CanListTemplates, `GetAccessibleTemplatesQuery`); POST `Templat
 | POST `Users/roles`, GET `Users/access-audit`, GET `Users/tenant`, GET/PUT `Users/{id}/permissions`, PUT `Users/{id}/templates`, DELETE `Users/{id}/tenant` | CanManageUsers |
 | GET `Users/created-applications` | Roles SuperAdmin, Admin |
 | `Roles` CRUD, `Roles/from-template`, `Roles/{id}/permissions` | Roles SuperAdmin, Admin |
-| POST `Tokens/exchange`, `Tokens/test-auth-password`, `.../verify`, `Tokens/test-auth-authenticator/verify`, `.../invite/redeem`, `.../invite/confirm` | ServiceCallers |
+| POST `Tokens/exchange`, `Tokens/platform-handoff/redeem` (Ledger handoff, `Application/PlatformHandoff/`), `Tokens/test-auth-password`, `.../verify`, `Tokens/test-auth-authenticator/verify`, `.../invite/redeem`, `.../invite/confirm` | ServiceCallers |
 
 ### Tenant administration and platform
 
@@ -62,7 +62,7 @@ GET `Templates` (CanListTemplates, `GetAccessibleTemplatesQuery`); POST `Templat
 |---|---|
 | `admin/tenants` (GET list, POST `refresh`, GET/PUT `{id}/safe-settings`, GET/POST/DELETE `{id}/settings`, POST `{id}/settings/reveal`, POST `{id}/settings/validate`, GET `{id}/settings/audit`, POST `{id}/clone` (New tenant), POST `{id}/duplicate` (legacy), GET `{id}/effective-config`, GET `{id}/export`, POST `{id}/import`, GET `{id}/health`, GET `settings/cookbook`, GET `event-catalogue`, GET `platform`) | TenantAdminUser (+ SuperAdmin checks inside handlers) |
 | POST `admin/tenants/seed` | PlatformTenantConfig |
-| GET `admin/platform/ledger/overview`, `tenants`, `tenants/{id}`, `health` (`PlatformLedgerController`, read-only, see `features/platform-ledger.md`) | TenantAdminUser (+ SuperAdmin check in every handler) |
+| GET `admin/platform/ledger/overview` (`range`, or custom `from`/`to`), `tenants`, `tenants/{id}`, `health` (`PlatformLedgerController`, read-only, see `features/platform-ledger.md`); POST `tenants/{id}/handoff` (single-use sign-in code for another tenant, `decisions/platform-superadmin-handoff.md`) | TenantAdminUser (+ SuperAdmin check in every handler) |
 | `admin/tenants/{tenantId}/reporting-export/*` (tenant default, template policy, decisions, template default, refreshes) | TenantAdminUser → `PrismReportingExportPolicyService` |
 | GET `tenant-config` | `[Authorize]` (tenant view for Web) |
 | GET `tenant-config/tenants/{id}`, GET `tenant-config/resolve` | PlatformTenantConfig |

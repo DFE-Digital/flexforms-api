@@ -147,6 +147,11 @@
     },
     {
       "Controller": "TokensController",
+      "Action": "RedeemPlatformHandoff",
+      "ExpectedSecurity": "Authorize: Policy=ServiceCallers"
+    },
+    {
+      "Controller": "TokensController",
       "Action": "SendTestAuthPassword",
       "ExpectedSecurity": "Authorize: Policy=ServiceCallers"
     },
@@ -578,6 +583,11 @@
     {
       "Controller": "PlatformLedgerController",
       "Action": "GetLedgerPlatformHealth",
+      "ExpectedSecurity": "Authorize: Policy=TenantAdminUser"
+    },
+    {
+      "Controller": "PlatformLedgerController",
+      "Action": "CreateLedgerTenantHandoff",
       "ExpectedSecurity": "Authorize: Policy=TenantAdminUser"
     }
   ]

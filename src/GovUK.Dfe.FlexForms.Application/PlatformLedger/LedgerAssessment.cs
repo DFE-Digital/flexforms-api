@@ -25,6 +25,94 @@ public static class LedgerAssessment
 
     public static TimeSpan MaxAge(bool refresh) => refresh ? RefreshMaxAge : DefaultMaxAge;
 
+    /// <summary>The <c>Range</c> an overview for a custom date range reports.</summary>
+    public const string CustomRange = "custom";
+
+    /// <summary>Longest custom range, in days (inclusive of both ends).</summary>
+    public const int MaxCustomRangeDays = 366;
+
+    /// <summary>
+    /// Custom ranges are mostly history that no longer changes, so they are cached longer than the snapshot.
+    /// A manual refresh still accepts nothing older than <see cref="RefreshMaxAge"/>.
+    /// </summary>
+    public static readonly TimeSpan CustomRangeMaxAge = TimeSpan.FromMinutes(5);
+
+    public static TimeSpan CustomMaxAge(bool refresh) => refresh ? RefreshMaxAge : CustomRangeMaxAge;
+
+    /// <summary>
+    /// Null when <paramref name="from"/>..<paramref name="to"/> (UTC days, both inclusive) is a valid custom range,
+    /// otherwise the message to return.
+    /// </summary>
+    public static string? ValidateCustomRange(DateOnly? from, DateOnly? to, DateOnly todayUtc)
+    {
+        if (from is null || to is null)
+            return "A custom range needs both a from and a to date.";
+        if (from > to)
+            return "The from date must be on or before the to date.";
+        if (to > todayUtc)
+            return "The to date cannot be in the future.";
+        if (to.Value.DayNumber - from.Value.DayNumber + 1 > MaxCustomRangeDays)
+            return $"A custom range can be at most {MaxCustomRangeDays} days.";
+        return null;
+    }
+
+    /// <summary>
+    /// The UTC window to read for a custom range: the range itself plus the same number of days before it,
+    /// for the comparison with the previous period.
+    /// </summary>
+    public static (DateTime FromUtc, DateTime ToUtcExclusive) CustomReadWindow(DateOnly from, DateOnly to)
+    {
+        var days = to.DayNumber - from.DayNumber + 1;
+        return (ToUtc(from.AddDays(-days)), ToUtc(to.AddDays(1)));
+    }
+
+    /// <summary>
+    /// Overview for a custom date range: platform totals from the snapshot, created and submitted per day
+    /// from <paramref name="activity"/>, compared with the same number of days immediately before.
+    /// </summary>
+    public static LedgerOverviewDto CustomOverview(
+        DateOnly from,
+        DateOnly to,
+        LedgerActivity activity,
+        PlatformLedgerSnapshot snapshot,
+        IReadOnlyCollection<TenantConfiguration> tenants)
+    {
+        var days = to.DayNumber - from.DayNumber + 1;
+        var buckets = Enumerable.Range(0, days).Select(i => ToUtc(from.AddDays(i))).ToList();
+        var previous = Enumerable.Range(0, days).Select(i => ToUtc(from.AddDays(i - days))).ToList();
+
+        var created = Sum(activity.Tenants.Values.SelectMany(t => t.CreatedByDay));
+        var submitted = Sum(activity.Tenants.Values.SelectMany(t => t.SubmittedByDay));
+
+        var series = buckets
+            .Select(b => new LedgerTimePointDto(new DateTimeOffset(b, TimeSpan.Zero), created.GetValueOrDefault(b), submitted.GetValueOrDefault(b)))
+            .ToList();
+
+        var available = snapshot.Tenants.Values.Where(t => t.DataAvailable).ToList();
+        var unavailable = new HashSet<Guid>(activity.UnavailableTenantIds);
+        unavailable.UnionWith(snapshot.Tenants.Values.Where(t => !t.DataAvailable).Select(t => t.TenantId));
+
+        return new LedgerOverviewDto(
+            CustomRange,
+            activity.GeneratedAtUtc,
+            tenants.Count,
+            available.Sum(ActiveMembers),
+            available.Sum(TenantAdmins),
+            available.Sum(s => s.Templates.Count),
+            available.Sum(s => s.Templates.Count(t => t.IsLive)),
+            series.Sum(p => p.Created),
+            series.Sum(p => p.Submitted),
+            previous.Sum(b => created.GetValueOrDefault(b)),
+            previous.Sum(b => submitted.GetValueOrDefault(b)),
+            series,
+            tenants.Where(t => unavailable.Contains(t.Id))
+                .Select(t => t.Name)
+                .OrderBy(n => n, StringComparer.OrdinalIgnoreCase)
+                .ToList());
+    }
+
+    private static DateTime ToUtc(DateOnly day) => day.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
+
     public static int ActiveMembers(LedgerTenantStats stats) =>
         stats.Memberships.Where(m => m.IsActive).Sum(m => m.Count);
 
