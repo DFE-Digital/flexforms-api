@@ -1,3 +1,5 @@
+using Microsoft.Extensions.Options;
+using GovUK.Dfe.FlexForms.Infrastructure.Services.LedgerMonitoring;
 using GovUK.Dfe.CoreLibs.Utilities.RateLimiting;
 using GovUK.Dfe.FlexForms.Domain.Caching;
 using GovUK.Dfe.FlexForms.Domain.Interfaces;
@@ -43,6 +45,26 @@ namespace Microsoft.Extensions.DependencyInjection
             services.AddScoped(typeof(IEaRepository<>), typeof(EaRepository<>));
             services.AddScoped<IApplicationRepository, ApplicationRepository>();
             services.AddScoped<IUnitOfWork, UnitOfWork>();
+
+            // SuperAdmin Ledger dashboard: read-only cross-tenant counts, cached per replica (singleton).
+            services.AddSingleton<IPlatformLedgerSnapshotSource, PlatformLedgerSnapshotSource>();
+
+            // Ledger "Platform health" tab: Service Bus, linked services and exceptions. Read-only, cached per replica
+            // (singletons). Every source is optional; one that is not set up shows as such on the page.
+            services.Configure<LedgerMonitoringOptions>(config.GetSection(LedgerMonitoringOptions.SectionName));
+            services.AddSingleton<ILedgerAzureCredential, LedgerAzureCredential>();
+            services.AddSingleton<IServiceBusQueueReader, ServiceBusQueueReader>();
+            services.AddHttpClient(LedgerMonitoringHttp.AzureMonitor);
+            services.AddHttpClient(LedgerMonitoringHttp.Probes).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+            services.AddSingleton<IAzureMonitorReader>(sp => new AzureMonitorReader(
+                sp.GetRequiredService<IHttpClientFactory>().CreateClient(LedgerMonitoringHttp.AzureMonitor),
+                sp.GetRequiredService<ILedgerAzureCredential>(),
+                sp.GetRequiredService<IOptions<LedgerMonitoringOptions>>()));
+            services.AddSingleton<IPlatformMessagingMonitor, PlatformMessagingMonitor>();
+            services.AddSingleton<IPlatformExceptionsMonitor, PlatformExceptionsMonitor>();
+            services.AddSingleton<IPlatformTenantExportMonitor, PlatformTenantExportMonitor>();
+            services.AddSingleton<IPlatformServicesMonitor>(sp => ActivatorUtilities.CreateInstance<PlatformServicesMonitor>(sp,
+                sp.GetRequiredService<IHttpClientFactory>().CreateClient(LedgerMonitoringHttp.Probes)));
 
             //Cache service - use tenant config (Redis for everything + IDistributedCache)
             // tenantConfig is CoreLibsHostConfiguration.Resolve(...) which forces FlexForms:Cache:

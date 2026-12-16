@@ -105,6 +105,10 @@ namespace Microsoft.Extensions.DependencyInjection
 
             services.TryAddSingleton(TimeProvider.System);
             services.AddScoped<ITestAuthPasswordService, TestAuthPasswordService>();
+            services.Configure<GovUK.Dfe.FlexForms.Application.PlatformHandoff.PlatformHandoffOptions>(
+                config.GetSection(GovUK.Dfe.FlexForms.Application.PlatformHandoff.PlatformHandoffOptions.SectionName));
+            services.AddScoped<GovUK.Dfe.FlexForms.Application.PlatformHandoff.IPlatformHandoffAssertionValidator,
+                GovUK.Dfe.FlexForms.Application.PlatformHandoff.PlatformHandoffAssertionValidator>();
             services.AddScoped<ITestAuthAuthenticatorService, TestAuthAuthenticatorService>();
             services.AddScoped<ITestAuthAuthenticatorInviteService, TestAuthAuthenticatorInviteService>();
             services.AddScoped<ITestAuthSignInLockService, TestAuthSignInLockService>();

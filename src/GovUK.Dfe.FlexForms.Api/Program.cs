@@ -136,9 +136,11 @@ namespace GovUK.Dfe.FlexForms.Api
             builder.Services.AddSingleton<IHostConfigurationReader, GovUK.Dfe.FlexForms.Infrastructure.Services.HostConfigurationReader>();
             builder.Services.AddScoped<ITenantSettingAuditWriter, GovUK.Dfe.FlexForms.Infrastructure.Services.TenantSettingAuditWriter>();
             builder.Services.AddSingleton<ITestAuthAuthenticatorSecretProtector, GovUK.Dfe.FlexForms.Infrastructure.Services.DataProtectionTestAuthAuthenticatorSecretProtector>();
+            builder.Services.AddSingleton<IPlatformHandoffAssertionProtector, GovUK.Dfe.FlexForms.Infrastructure.Services.DataProtectionPlatformHandoffAssertionProtector>();
             builder.Services.AddScoped<ITestAuthAuthenticatorStore, GovUK.Dfe.FlexForms.Infrastructure.Services.TestAuthAuthenticatorStore>();
             builder.Services.AddScoped<ITestAuthSignInLockStore, GovUK.Dfe.FlexForms.Infrastructure.Services.TestAuthSignInLockStore>();
             builder.Services.AddScoped<ITenantSettingAuditQuery, GovUK.Dfe.FlexForms.Infrastructure.Services.TenantSettingAuditQueryService>();
+            builder.Services.AddScoped<GovUK.Dfe.FlexForms.Domain.Services.IPlatformConfigChangeQuery, GovUK.Dfe.FlexForms.Infrastructure.Services.LedgerMonitoring.PlatformConfigChangeQuery>();
             builder.Services.AddScoped<ITenantAccessAuditWriter, GovUK.Dfe.FlexForms.Infrastructure.Services.TenantAccessAuditWriter>();
             builder.Services.AddScoped<ITenantAccessAuditQuery, GovUK.Dfe.FlexForms.Infrastructure.Services.TenantAccessAuditQueryService>();
             builder.Services.AddScoped<ITenantConfigurationPromotion, GovUK.Dfe.FlexForms.Infrastructure.Services.TenantConfigurationPromotionService>();

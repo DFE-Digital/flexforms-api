@@ -21,6 +21,10 @@ Tenant is stamped on messages (`TenantAwareEventPublisher` / `TenantContextConsu
 
 Locally, `InstanceIdentifierHelper` prevents one developer’s consumer from stealing another’s messages (`MessageNotForThisInstanceException`).
 
+### Ledger reads of Service Bus (**Verified**)
+
+The Ledger's Service Bus panel (`Infrastructure/Services/LedgerMonitoring/ServiceBusQueueReader.cs`, `PlatformMessagingMonitor.cs`) only makes management reads: topic and subscription runtime properties (active, dead-letter, scheduled counts). It never sends, peeks or receives. With `Ledger:Monitoring:ServiceBus:FullyQualifiedNamespace` it uses the Ledger's Azure credential (needs **Azure Service Bus Data Owner**, which management reads require); otherwise it reuses the host `ConnectionStrings:ServiceBus`, whose policy then needs the **Manage** right. Hourly published/delivered counts come from Azure Monitor (`IncomingMessages` / `OutgoingMessages` split by `EntityName`) when `ResourceId` is set (**Monitoring Reader**). A refused or failed read shows as the panel's state; it never fails the page or the bus.
+
 ## File storage
 
 Azure File Share (or local disk in Development) via `GovUK.Dfe.CoreLibs.FileStorage`. ADR: `docs/adrs/20251125_use_azure_file_share.md`. Defender for Cloud does **not** scan File Share — that is why ClamAV exists.
@@ -51,6 +55,8 @@ Hub: `/hubs/notifications` (`Api/Hubs/NotificationHub.cs`). Browser connects to 
 ## Prism
 
 See [`features/prism-projection.md`](features/prism-projection.md). Events are ids-only nudges. Prism re-reads `/v1/internal/prism` with `Prism.Read`. Reporting export policy is proxied via `ReportingExportController` → Prism control API (`PrismReportingExportPolicyService`).
+
+The Ledger reads a tenant's export settings through the same `IReportingExportPolicyService` (GETs only) for its tenant panel (`PlatformTenantExportMonitor`, 4 calls at a time, cached 2 minutes per tenant), and calls Prism's anonymous `GET api/health` (liveness and versions, no data) for the Services panel.
 
 ## GOV.UK Notify
 

@@ -24,5 +24,6 @@ Those ADRs still say “External Applications” — historical product name. De
 | New tenant writes only the minimum settings | [`new-tenant-minimum-settings.md`](new-tenant-minimum-settings.md) |
 | Test Auth authenticator enrolments in TenantConfig | [`test-auth-authenticator-app.md`](test-auth-authenticator-app.md) |
 | Test Auth administrator sign-in locks | [`test-auth-sign-in-locks.md`](test-auth-sign-in-locks.md) |
+| Platform SuperAdmin handoff from the Ledger | [`platform-superadmin-handoff.md`](platform-superadmin-handoff.md) |
 
 When recording a new decision: context, decision, alternatives **only if known**, consequences, code references. Do not invent historical alternatives.

@@ -147,6 +147,11 @@
     },
     {
       "Controller": "TokensController",
+      "Action": "RedeemPlatformHandoff",
+      "ExpectedSecurity": "Authorize: Policy=ServiceCallers"
+    },
+    {
+      "Controller": "TokensController",
       "Action": "SendTestAuthPassword",
       "ExpectedSecurity": "Authorize: Policy=ServiceCallers"
     },
@@ -558,6 +563,56 @@
     {
       "Controller": "ReportingExportController",
       "Action": "GetReportingExportRefreshAsync",
+      "ExpectedSecurity": "Authorize: Policy=TenantAdminUser"
+    },
+    {
+      "Controller": "PlatformLedgerController",
+      "Action": "GetLedgerOverview",
+      "ExpectedSecurity": "Authorize: Policy=TenantAdminUser"
+    },
+    {
+      "Controller": "PlatformLedgerController",
+      "Action": "GetLedgerTenants",
+      "ExpectedSecurity": "Authorize: Policy=TenantAdminUser"
+    },
+    {
+      "Controller": "PlatformLedgerController",
+      "Action": "GetLedgerTenantDetail",
+      "ExpectedSecurity": "Authorize: Policy=TenantAdminUser"
+    },
+    {
+      "Controller": "PlatformLedgerController",
+      "Action": "GetLedgerPlatformHealth",
+      "ExpectedSecurity": "Authorize: Policy=TenantAdminUser"
+    },
+    {
+      "Controller": "PlatformLedgerController",
+      "Action": "CreateLedgerTenantHandoff",
+      "ExpectedSecurity": "Authorize: Policy=TenantAdminUser"
+    },
+    {
+      "Controller": "PlatformLedgerController",
+      "Action": "GetLedgerMessaging",
+      "ExpectedSecurity": "Authorize: Policy=TenantAdminUser"
+    },
+    {
+      "Controller": "PlatformLedgerController",
+      "Action": "GetLedgerServices",
+      "ExpectedSecurity": "Authorize: Policy=TenantAdminUser"
+    },
+    {
+      "Controller": "PlatformLedgerController",
+      "Action": "GetLedgerExceptions",
+      "ExpectedSecurity": "Authorize: Policy=TenantAdminUser"
+    },
+    {
+      "Controller": "PlatformLedgerController",
+      "Action": "GetLedgerConfigChanges",
+      "ExpectedSecurity": "Authorize: Policy=TenantAdminUser"
+    },
+    {
+      "Controller": "PlatformLedgerController",
+      "Action": "GetLedgerTenantReportingExport",
       "ExpectedSecurity": "Authorize: Policy=TenantAdminUser"
     }
   ]
