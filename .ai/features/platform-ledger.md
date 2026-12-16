@@ -4,7 +4,7 @@
 
 ## 1. Purpose
 
-A read-only, cross-tenant view of the whole platform for SuperAdmins and service support: tenant counts, members and tenant admins, templates, application activity, file scans, configuration issues and EA database reachability. Web shows it at `/ledger` (see Web `.ai/features/admin-and-studio.md`). It writes nothing and publishes no events, so it cannot affect Prism or tenant traffic.
+A cross-tenant view of the whole platform for SuperAdmins and service support: tenant counts, members and tenant admins, templates, application activity, file scans, configuration issues and EA database reachability. Web shows it at `/ledger` (see Web `.ai/features/admin-and-studio.md`). Its reads write nothing and publish no events, so they cannot affect Prism or tenant traffic. The one write is "Open admin" (platform handoff): an audit row in each tenant and a 60-second Redis entry.
 
 ## 2. Entry points
 
@@ -20,9 +20,11 @@ A read-only, cross-tenant view of the whole platform for SuperAdmins and service
 | Endpoint | Returns |
 |---|---|
 | GET `overview?range=24h\|7d\|30d&refresh=` | `LedgerOverviewDto`: platform totals, created/submitted series for the range and the previous window. Other ranges → 400 |
+| GET `overview?from=yyyy-MM-dd&to=yyyy-MM-dd&refresh=` | Custom range of UTC days (both inclusive, at most 366, `to` not in the future; `range` is ignored and the response says `custom`). One point per day, compared with the same number of days before. Bad dates → 400 with the reason |
 | GET `tenants?refresh=` | `LedgerTenantsDto`: one row per catalogue tenant with counts, a 14-day line, status and issues |
 | GET `tenants/{tenantId}?refresh=` | `LedgerTenantDetailDto`: members by role, applications and files by status, templates (versions, open applications), checks. Unknown tenant → 404 |
 | GET `health?refresh=` | `LedgerPlatformHealthDto`: environment, API version, config source, last catalogue refresh, per-database reachability, latency and pending outbox |
+| POST `tenants/{tenantId}/handoff` | String map `code`, `hostname`, `expiresAtUtc`: a single-use code that signs the calling SuperAdmin in to that tenant's site ("Open admin" on the Ledger). Audited. No hostname → 400, unknown tenant → 404. See `.ai/decisions/platform-superadmin-handoff.md` and `Application/PlatformHandoff/PlatformHandoff.cs` |
 
 ## 3. Access
 
@@ -35,6 +37,7 @@ A read-only, cross-tenant view of the whole platform for SuperAdmins and service
 - Tenants are grouped by their `DefaultConnection` (tenants with none share the host database). Each database is read in its own DI scope with `ITenantContextAccessor.CurrentTenant` set to one of its tenants (the `TenantScopedServiceProvider` pattern), at most 4 databases in parallel, 20 s timeout each.
 - Each database gets about a dozen `AsNoTracking` grouped aggregate queries (counts by tenant; day buckets for 60 days, hour buckets for 48 hours). No rows are loaded. The SQL Server translation was checked with `ToQueryString()`.
 - Applications belong to a tenant through `TemplateVersion.Template.TenantId`; legacy templates without a `TenantId` are not counted. "Submitted at" is `LastModifiedOn` of a Submitted application. `File.IsDeleted` is not mapped (EF `Ignore`), so it cannot be used in queries.
+- Custom ranges cannot use the snapshot (it holds only 60 days), so `GetActivityAsync` reads two grouped daily counts per database for the range plus the window before it. Results are cached per range for 5 minutes (`refresh=true`: 10 s), at most 16 ranges per replica, one read per range at a time, and every range read shares one throttle of 4 database connections. Totals (members, admins, templates) still come from the snapshot. A database that fails puts its tenants in `UnavailableTenants`.
 - A failed or slow database marks its tenants `DataAvailable = false` with a generic reason ("Could not connect", "Timed out", "Query failed"). Details go to the log only: never return server names or connection strings.
 
 ## 5. Checks (`LedgerAssessment.Checks`)
@@ -45,3 +48,4 @@ A read-only, cross-tenant view of the whole platform for SuperAdmins and service
 
 - `Application.Tests/PlatformLedger/LedgerAssessmentTests.cs` (checks, buckets, overview sums).
 - `Api.Tests.Integration/Controllers/PlatformLedgerControllerTests.cs` (403 for tenant Admin, seeded counts, ranges, 404, health without server names).
+- `Application.Tests/PlatformHandoff/PlatformHandoffTests.cs` (issue, single use, expiry, wrong host or tenant, not SuperAdmin, kill switch, assertion tampering). The permission matrix records the handoff endpoint's SuperAdmin answer as 400 because matrix tenant A has no hostname. There is no HTTP test of the whole issue → redeem → exchange chain: the integration factory has no in-memory `IAtomicCacheStore` or hostname rows.

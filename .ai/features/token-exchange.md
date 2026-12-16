@@ -14,6 +14,8 @@ Turn an IdP token into a tenant-scoped API JWT with role and permission claims.
 
 Web OIDC cookie → subject token → `POST /v1/tokens/exchange` (ServiceCallers) → validate via CoreLibs `IExternalIdentityValidator` (tenant OIDC registry, test HMAC, or internal headers) → upsert user/membership → mint JWT.
 
+**Platform handoff** (**Verified**, 2026-12): a subject token starting `ffh1.` is a handoff assertion sealed by this API (`PlatformHandoffContract.IsAssertion`). It goes to `IPlatformHandoffAssertionValidator` instead of the IdP validators, which accepts it only for the tenant it was issued for, before its expiry and while `PlatformHandoff:Enabled`. The OIDC audience check is skipped. After the user lookup the user must still be a platform SuperAdmin; otherwise, and for an invalid assertion, the result is a 400 `PlatformHandoffContract.InvalidAssertionMessage`. That message carries neither denial marker, so Web's `TokenExchangeHandler` ends the session (forced logout) instead of showing "no membership". See `.ai/decisions/platform-superadmin-handoff.md`.
+
 ## 4. Key types
 
 `ExchangeTokenQuery`, `ITenantMembershipService`, `ISelfRegistrationTemplateAccessService`, `IUserTokenServiceFactory`.
@@ -36,7 +38,7 @@ Production blocks Test Auth. Self-registration template grants as in business-ru
 
 ## 8. Tests
 
-`ExchangeTokenQueryHandlerTests`, TokensController integration tests.
+`ExchangeTokenQueryHandlerTests` (including the three `PlatformHandoffAssertion` cases), `Application.Tests/PlatformHandoff/PlatformHandoffTests.cs`, TokensController integration tests.
 
 ## 9. Limits
 

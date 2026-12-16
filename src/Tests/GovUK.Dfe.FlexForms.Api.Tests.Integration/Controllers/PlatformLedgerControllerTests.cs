@@ -82,6 +82,52 @@ public class PlatformLedgerControllerTests
 
     [Theory]
     [CustomAutoData(typeof(CustomWebApplicationDbContextFactoryCustomization))]
+    public async Task Overview_CustomRange_ReturnsOnePointPerDay(
+        CustomWebApplicationDbContextFactory<Program> factory, IPlatformLedgerClient client, HttpClient httpClient)
+    {
+        CallAs(factory, httpClient, SuperAdmin());
+        var today = DateTime.UtcNow.Date;
+
+        var overview = await client.GetLedgerOverviewAsync(from: today.AddDays(-89), to: today, refresh: true);
+
+        Assert.Equal("custom", overview.Range);
+        Assert.Equal(90, overview.Series.Count);
+        Assert.Equal(today, overview.Series[^1].BucketStartUtc.UtcDateTime.Date);
+        Assert.True(overview.Series[^1].Created >= 1);
+        Assert.True(overview.ApplicationsCreated >= 1);
+        Assert.Empty(overview.UnavailableTenants);
+        Assert.True(overview.TenantAdminCount >= 1);
+    }
+
+    [Theory]
+    [CustomAutoData(typeof(CustomWebApplicationDbContextFactoryCustomization))]
+    public async Task Overview_CustomRange_LeavesOutApplicationsAfterTheRange(
+        CustomWebApplicationDbContextFactory<Program> factory, IPlatformLedgerClient client, HttpClient httpClient)
+    {
+        CallAs(factory, httpClient, SuperAdmin());
+        var today = DateTime.UtcNow.Date;
+
+        var overview = await client.GetLedgerOverviewAsync(from: today.AddDays(-30), to: today.AddDays(-1));
+
+        Assert.Equal(30, overview.Series.Count);
+        Assert.Equal(0, overview.ApplicationsCreated);
+    }
+
+    [Theory]
+    [CustomAutoData(typeof(CustomWebApplicationDbContextFactoryCustomization))]
+    public async Task Overview_CustomRange_RejectsBadDates(
+        CustomWebApplicationDbContextFactory<Program> factory, IPlatformLedgerClient client, HttpClient httpClient)
+    {
+        CallAs(factory, httpClient, SuperAdmin());
+        var today = DateTime.UtcNow.Date;
+
+        Assert.Equal(400, (await ApiErrorAsync(() => client.GetLedgerOverviewAsync(from: today, to: today.AddDays(-1)))).Status);
+        Assert.Equal(400, (await ApiErrorAsync(() => client.GetLedgerOverviewAsync(from: today.AddDays(-400), to: today))).Status);
+        Assert.Equal(400, (await ApiErrorAsync(() => client.GetLedgerOverviewAsync(from: today))).Status);
+    }
+
+    [Theory]
+    [CustomAutoData(typeof(CustomWebApplicationDbContextFactoryCustomization))]
     public async Task TenantDetail_ShowsTemplatesStatusesAndChecks(
         CustomWebApplicationDbContextFactory<Program> factory, IPlatformLedgerClient client, HttpClient httpClient)
     {

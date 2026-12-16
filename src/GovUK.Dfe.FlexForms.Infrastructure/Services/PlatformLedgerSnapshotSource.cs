@@ -29,9 +29,19 @@ public sealed class PlatformLedgerSnapshotSource(
     internal const int DayWindow = 60;
     internal const int HourWindow = 48;
 
+    /// <summary>Custom-range results kept per replica; the oldest is dropped beyond this.</summary>
+    internal const int MaxCachedRanges = 16;
+
     private readonly object _gate = new();
     private PlatformLedgerSnapshot? _cached;
     private Task<PlatformLedgerSnapshot>? _building;
+
+    // Custom ranges: one cache entry and at most one running read per range. Every range read shares
+    // one throttle, so several people picking different ranges still use at most MaxParallelDatabases
+    // connections between them.
+    private readonly Dictionary<(DateTime From, DateTime To), LedgerActivity> _activity = new();
+    private readonly Dictionary<(DateTime From, DateTime To), Task<LedgerActivity>> _activityBuilding = new();
+    private readonly SemaphoreSlim _activityThrottle = new(MaxParallelDatabases);
 
     public Task<PlatformLedgerSnapshot> GetAsync(TimeSpan maxAge, CancellationToken cancellationToken = default)
     {
@@ -75,15 +85,7 @@ public sealed class PlatformLedgerSnapshotSource(
         var started = Stopwatch.StartNew();
         var now = DateTime.UtcNow;
         var tenants = tenantProvider.GetAllTenants();
-
-        // Tenants without their own connection string form one group, read through whatever the DI
-        // registration gives them (in production that throws and the group is reported unreachable).
-        var groups = tenants
-            .Select(t => (Tenant: t, Connection: t.GetConnectionString(ConnectionStringName) ?? string.Empty))
-            .GroupBy(x => x.Connection, StringComparer.OrdinalIgnoreCase)
-            .Select(g => g.Select(x => x.Tenant).OrderBy(t => t.Name, StringComparer.OrdinalIgnoreCase).ToList())
-            .OrderBy(g => g[0].Name, StringComparer.OrdinalIgnoreCase)
-            .ToList();
+        var groups = GroupByDatabase(tenants);
 
         using var throttle = new SemaphoreSlim(MaxParallelDatabases);
         var reads = groups.Select(async (group, index) =>
@@ -116,6 +118,155 @@ public sealed class PlatformLedgerSnapshotSource(
             DateTimeOffset.UtcNow,
             results.Select(r => r.Database).ToList(),
             stats);
+    }
+
+    /// <summary>
+    /// Tenants grouped by EA connection string. Tenants without their own connection string form one group,
+    /// read through whatever the DI registration gives them (in production that throws and the group is
+    /// reported unreachable).
+    /// </summary>
+    private static List<List<TenantConfiguration>> GroupByDatabase(IReadOnlyCollection<TenantConfiguration> tenants) =>
+        tenants
+            .Select(t => (Tenant: t, Connection: t.GetConnectionString(ConnectionStringName) ?? string.Empty))
+            .GroupBy(x => x.Connection, StringComparer.OrdinalIgnoreCase)
+            .Select(g => g.Select(x => x.Tenant).OrderBy(t => t.Name, StringComparer.OrdinalIgnoreCase).ToList())
+            .OrderBy(g => g[0].Name, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+    public Task<LedgerActivity> GetActivityAsync(
+        DateTime fromUtc,
+        DateTime toUtcExclusive,
+        TimeSpan maxAge,
+        CancellationToken cancellationToken = default)
+    {
+        var key = (DateTime.SpecifyKind(fromUtc, DateTimeKind.Utc), DateTime.SpecifyKind(toUtcExclusive, DateTimeKind.Utc));
+        Task<LedgerActivity> build;
+        lock (_gate)
+        {
+            if (_activity.TryGetValue(key, out var cached) && DateTimeOffset.UtcNow - cached.GeneratedAtUtc < maxAge)
+                return Task.FromResult(cached);
+
+            if (!_activityBuilding.TryGetValue(key, out build!))
+            {
+                build = BuildAndStoreActivityAsync(key);
+                _activityBuilding[key] = build;
+            }
+        }
+
+        return build.WaitAsync(cancellationToken);
+    }
+
+    private async Task<LedgerActivity> BuildAndStoreActivityAsync((DateTime From, DateTime To) key)
+    {
+        // Leave the caller's lock before doing any work.
+        await Task.Yield();
+        try
+        {
+            var activity = await BuildActivityAsync(key.From, key.To, CancellationToken.None);
+            lock (_gate)
+            {
+                _activity[key] = activity;
+                while (_activity.Count > MaxCachedRanges)
+                    _activity.Remove(_activity.MinBy(e => e.Value.GeneratedAtUtc).Key);
+            }
+            return activity;
+        }
+        finally
+        {
+            lock (_gate)
+            {
+                _activityBuilding.Remove(key);
+            }
+        }
+    }
+
+    internal async Task<LedgerActivity> BuildActivityAsync(DateTime fromUtc, DateTime toUtcExclusive, CancellationToken cancellationToken)
+    {
+        var started = Stopwatch.StartNew();
+        var groups = GroupByDatabase(tenantProvider.GetAllTenants());
+
+        var reads = groups.Select(async (group, index) =>
+        {
+            await _activityThrottle.WaitAsync(cancellationToken);
+            try
+            {
+                return await ReadActivityAsync(index + 1, group, fromUtc, toUtcExclusive, cancellationToken);
+            }
+            finally
+            {
+                _activityThrottle.Release();
+            }
+        }).ToList();
+
+        var results = await Task.WhenAll(reads);
+
+        var tenants = new Dictionary<Guid, LedgerTenantActivity>();
+        var unavailable = new List<Guid>();
+        foreach (var (group, result) in groups.Zip(results))
+        {
+            if (result is null)
+            {
+                unavailable.AddRange(group.Select(t => t.Id));
+                continue;
+            }
+
+            foreach (var activity in result)
+                tenants[activity.TenantId] = activity;
+        }
+
+        logger.LogInformation(
+            "Read Ledger activity {From:yyyy-MM-dd} to {To:yyyy-MM-dd} across {DatabaseCount} databases in {ElapsedMs} ms",
+            fromUtc, toUtcExclusive, groups.Count, started.ElapsedMilliseconds);
+
+        return new LedgerActivity(DateTimeOffset.UtcNow, fromUtc, toUtcExclusive, tenants, unavailable);
+    }
+
+    /// <summary>Daily created and submitted counts for one database's tenants, or null when it cannot be read.</summary>
+    private async Task<IReadOnlyList<LedgerTenantActivity>?> ReadActivityAsync(
+        int number,
+        IReadOnlyList<TenantConfiguration> group,
+        DateTime fromUtc,
+        DateTime toUtcExclusive,
+        CancellationToken cancellationToken)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(DatabaseTimeout);
+
+        try
+        {
+            await using var scope = scopeFactory.CreateAsyncScope();
+            scope.ServiceProvider.GetRequiredService<ITenantContextAccessor>().CurrentTenant = group[0];
+            var db = scope.ServiceProvider.GetRequiredService<ExternalApplicationsContext>();
+
+            var created = await db.Applications.AsNoTracking()
+                .Where(a => a.CreatedOn >= fromUtc && a.CreatedOn < toUtcExclusive)
+                .GroupBy(a => new { a.TemplateVersion!.Template!.TenantId, Day = a.CreatedOn.Date })
+                .Select(g => new { g.Key.TenantId, g.Key.Day, Count = g.Count() })
+                .ToListAsync(timeout.Token);
+
+            var submitted = await db.Applications.AsNoTracking()
+                .Where(a => a.Status == ApplicationStatus.Submitted
+                    && a.LastModifiedOn >= fromUtc && a.LastModifiedOn < toUtcExclusive)
+                .GroupBy(a => new { a.TemplateVersion!.Template!.TenantId, Day = a.LastModifiedOn!.Value.Date })
+                .Select(g => new { g.Key.TenantId, g.Key.Day, Count = g.Count() })
+                .ToListAsync(timeout.Token);
+
+            return group.Select(t => new LedgerTenantActivity(
+                    t.Id,
+                    created.Where(x => x.TenantId == t.Id).Select(x => new LedgerBucketCount(Utc(x.Day), x.Count)).ToList(),
+                    submitted.Where(x => x.TenantId == t.Id).Select(x => new LedgerBucketCount(Utc(x.Day), x.Count)).ToList()))
+                .ToList();
+        }
+        catch (OperationCanceledException) when (timeout.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+        {
+            logger.LogWarning("Ledger activity read of database {DatabaseNumber} timed out after {Timeout}", number, DatabaseTimeout);
+            return null;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogError(ex, "Ledger activity read of database {DatabaseNumber} failed", number);
+            return null;
+        }
     }
 
     private async Task<(LedgerDatabaseSnapshot Database, IReadOnlyList<LedgerTenantStats> Tenants)> ReadDatabaseAsync(

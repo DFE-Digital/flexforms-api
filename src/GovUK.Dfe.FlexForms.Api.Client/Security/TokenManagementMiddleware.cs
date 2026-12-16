@@ -27,11 +27,14 @@ public class TokenManagementMiddleware(RequestDelegate next, ILogger<TokenManage
             return;
         }
 
-        // Skip login/logout pages — they must not trigger token exchange/API calls.
+        // Skip login/logout pages (and the platform handoff landing page) — they must not trigger token exchange/API calls.
         var path = context.Request.Path.Value ?? string.Empty;
         if (path.StartsWith("/TestLogin", StringComparison.OrdinalIgnoreCase)
             || path.StartsWith("/TestLogout", StringComparison.OrdinalIgnoreCase)
-            || path.StartsWith("/Logout", StringComparison.OrdinalIgnoreCase))
+            || path.StartsWith("/Logout", StringComparison.OrdinalIgnoreCase)
+            // Web's platform handoff landing page replaces whatever session is there; a stale one must not
+            // redirect away first and lose the single-use code.
+            || path.StartsWith("/platform-handoff", StringComparison.OrdinalIgnoreCase))
         {
             await _next(context);
             return;

@@ -5,6 +5,7 @@ using GovUK.Dfe.CoreLibs.Contracts.ExternalApplications.Models.Response;
 using GovUK.Dfe.FlexForms.Application.Users.Commands;
 using GovUK.Dfe.FlexForms.Application.Users.Queries;
 using GovUK.Dfe.FlexForms.Infrastructure.Security;
+using GovUK.Dfe.FlexForms.Application.PlatformHandoff;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -40,6 +41,34 @@ namespace GovUK.Dfe.FlexForms.Api.Controllers
             {
                 StatusCode = StatusCodes.Status200OK
             };
+        }
+
+        /// <summary>
+        /// Redeems a platform handoff code (issued from the Ledger) in the current tenant. Body: <c>code</c> and
+        /// <c>hostname</c> (the host the code was opened on). The code is consumed. Returns <c>email</c>,
+        /// <c>name</c>, <c>assertion</c> (the session's subject token for <c>exchange</c>) and <c>expiresAtUtc</c>.
+        /// </summary>
+        [HttpPost("platform-handoff/redeem")]
+        [SwaggerResponse(200, "The SuperAdmin's handoff session.", typeof(Dictionary<string, string>))]
+        [SwaggerResponse(400, "The code is invalid, expired, used or for another host.", typeof(ExceptionResponse))]
+        [SwaggerResponse(401, "Unauthorized - no valid service token", typeof(ExceptionResponse))]
+        [SwaggerResponse(403, "Not a platform SuperAdmin in this tenant, or handoff is switched off.", typeof(ExceptionResponse))]
+        [SwaggerResponse(500, "Internal server error.", typeof(ExceptionResponse))]
+        [Authorize(Policy = "ServiceCallers")]
+        public async Task<ActionResult<Dictionary<string, string>>> RedeemPlatformHandoff(
+            [FromBody] Dictionary<string, string> request,
+            CancellationToken cancellationToken)
+        {
+            request ??= new Dictionary<string, string>();
+            request.TryGetValue(PlatformHandoffContract.CodeField, out var code);
+            request.TryGetValue(PlatformHandoffContract.HostnameField, out var hostname);
+
+            var result = await sender.Send(new RedeemPlatformHandoffCommand(code, hostname), cancellationToken);
+
+            if (!result.IsSuccess)
+                return ToErrorResult(result.ErrorCode, result.Error);
+
+            return Ok(result.Value);
         }
 
         /// <summary>
