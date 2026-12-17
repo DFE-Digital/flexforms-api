@@ -25,6 +25,14 @@ internal static class LedgerMonitoringAssessment
         return list.Contains(Fail) ? Fail : list.Contains(Warn) ? Warn : Pass;
     }
 
+    /// <summary>
+    /// True when nothing has read the subscription for longer than <see cref="LedgerServiceBusOptions.AbandonedAfterDays"/>.
+    /// A subscription never read at all counts only once it holds messages (a new one may simply be quiet).
+    /// </summary>
+    public static bool IsAbandoned(SubscriptionRuntime s, LedgerServiceBusOptions settings, DateTimeOffset now) =>
+        settings.AbandonedAfterDays > 0
+        && (s.AccessedAt is { } at ? now - at > TimeSpan.FromDays(settings.AbandonedAfterDays) : s.ActiveMessages > 0);
+
     public static string SubscriptionStatus(SubscriptionRuntime s, LedgerServiceBusOptions settings) =>
         s.ActiveMessages > settings.ActiveFailThreshold ? Fail
         : s.ActiveMessages > settings.ActiveWarnThreshold || s.DeadLetterMessages > 0 || s.TransferDeadLetterMessages > 0 ? Warn
@@ -69,7 +77,9 @@ internal static class LedgerMonitoringAssessment
             .OrderBy(s => s.Name, StringComparer.OrdinalIgnoreCase)
             .Select(s => new LedgerSubscriptionDto(
                 s.Name, s.ActiveMessages, s.DeadLetterMessages, s.TransferDeadLetterMessages, s.TotalMessages, s.AccessedAt,
-                SubscriptionStatus(s, settings)))
+                // An abandoned subscription's backlog is a clean-up job, not an outage: cap it at Warn.
+                IsAbandoned(s, settings, now) ? Warn : SubscriptionStatus(s, settings),
+                IsAbandoned(s, settings, now)))
             .ToList();
 
         var hasMetrics = metrics.Count > 0;
@@ -78,9 +88,11 @@ internal static class LedgerMonitoringAssessment
 
         // No reading at all means the queue read failed or is not set up: report Pass so the source state carries it.
         var exists = reading is null || reading.Topic is not null;
+        var maxSize = reading?.Topic?.MaxSizeInBytes;
+        var fullness = maxSize is > 0 ? (double)(reading!.Topic!.SizeInBytes) / maxSize.Value * 100 : 0;
+        var sizeStatus = fullness >= settings.TopicSizeFailPercent ? Fail : fullness >= settings.TopicSizeWarnPercent ? Warn : Pass;
         var status = !exists ? Fail
-            : reading is not null && reading.Subscriptions.Count == 0 ? Warn
-            : Worst(subscriptions.Select(s => s.Status));
+            : Worst([sizeStatus, reading is not null && reading.Subscriptions.Count == 0 ? Warn : Worst(subscriptions.Select(s => s.Status))]);
 
         return new LedgerTopicDto(
             topic.Name,
@@ -96,7 +108,8 @@ internal static class LedgerMonitoringAssessment
             published,
             delivered,
             subscriptions,
-            status);
+            status,
+            maxSize);
     }
 
     // ---------- Azure portal links ----------

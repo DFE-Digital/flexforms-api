@@ -187,7 +187,9 @@ public sealed class GetLedgerPlatformHealthQueryHandler(
                 d.LatencyMs,
                 d.PendingOutboxMessages,
                 d.OldestOutboxMessageUtc is { } oldest ? new DateTimeOffset(oldest, TimeSpan.Zero) : null,
-                d.Error))
+                d.Error,
+                d.LastMigration,
+                d.PendingMigrations))
             .ToList();
 
         return Result<LedgerPlatformHealthDto>.Success(new LedgerPlatformHealthDto(
@@ -197,7 +199,17 @@ public sealed class GetLedgerPlatformHealthQueryHandler(
             tenantProvider.Source,
             refreshState?.LastRefreshedUtc,
             tenants.Count,
-            databases));
+            databases,
+            ContractsVersion()));
+    }
+
+    /// <summary>The CoreLibs Contracts package the API was built with, so the Ledger can spot drift against Web.</summary>
+    private static string? ContractsVersion()
+    {
+        var version = typeof(LedgerPlatformHealthDto).Assembly
+            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+        var plus = version?.IndexOf('+') ?? -1;
+        return plus > 0 ? version![..plus] : version;
     }
 
     private static string? ApiVersion()

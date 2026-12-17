@@ -476,6 +476,56 @@ namespace GovUK.Dfe.FlexForms.Api.Client.Contracts
         /// <exception cref="ExternalApplicationsException">A server side error occurred.</exception>
         System.Threading.Tasks.Task<System.Collections.Generic.Dictionary<string, string>> CreateLedgerTenantHandoffAsync(System.Guid tenantId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken));
 
+        /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
+        /// <summary>
+        /// Peeks the oldest dead-lettered messages of one monitored topic subscription (default 10, at most 25). Read-only:
+        /// <br/>nothing is removed or moved. Bodies and properties are shortened, and e-mail addresses, tokens and signed URLs
+        /// <br/>are replaced before they leave the API.
+        /// </summary>
+        /// <returns>Dead-lettered messages.</returns>
+        /// <exception cref="ExternalApplicationsException">A server side error occurred.</exception>
+        System.Threading.Tasks.Task<LedgerDeadLettersDto> GetLedgerDeadLettersAsync(string topic = null, string subscription = null, int? take = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken));
+
+        /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
+        /// <summary>
+        /// Reporting (Prism) freshness per tenant, outdated projections, and running or recent backfills.
+        /// </summary>
+        /// <returns>Reporting freshness.</returns>
+        /// <exception cref="ExternalApplicationsException">A server side error occurred.</exception>
+        System.Threading.Tasks.Task<LedgerPrismDto> GetLedgerPrismAsync(bool? refresh = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken));
+
+        /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
+        /// <summary>
+        /// Virus scanning: results in the last 24 hours, recent infected uploads (no file names), backlog and definitions.
+        /// </summary>
+        /// <returns>Scanning pipeline.</returns>
+        /// <exception cref="ExternalApplicationsException">A server side error occurred.</exception>
+        System.Threading.Tasks.Task<LedgerScanningDto> GetLedgerScanningAsync(bool? refresh = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken));
+
+        /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
+        /// <summary>
+        /// TLS certificates, Entra client secrets and the Data Protection key ring, soonest expiry first. Never secret values.
+        /// </summary>
+        /// <returns>Expiries.</returns>
+        /// <exception cref="ExternalApplicationsException">A server side error occurred.</exception>
+        System.Threading.Tasks.Task<LedgerExpiriesDto> GetLedgerExpiriesAsync(bool? refresh = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken));
+
+        /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
+        /// <summary>
+        /// Token exchanges per tenant in the last 24 hours (refused and failed) and Test Auth locks (masked e-mails).
+        /// </summary>
+        /// <returns>Sign-in health.</returns>
+        /// <exception cref="ExternalApplicationsException">A server side error occurred.</exception>
+        System.Threading.Tasks.Task<LedgerSignInsDto> GetLedgerSignInsAsync(bool? refresh = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken));
+
+        /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
+        /// <summary>
+        /// Request failures, p95 latency, exceptions and GOV.UK Notify failures per tenant, and the slowest operations.
+        /// </summary>
+        /// <returns>Per-tenant errors.</returns>
+        /// <exception cref="ExternalApplicationsException">A server side error occurred.</exception>
+        System.Threading.Tasks.Task<LedgerTenantErrorsDto> GetLedgerTenantErrorsAsync(string range = null, bool? refresh = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken));
+
     }
 
     [System.CodeDom.Compiler.GeneratedCode("NSwag", "14.7.1.0 (NJsonSchema v11.6.1.0 (Newtonsoft.Json v13.0.0.0))")]

@@ -5,7 +5,7 @@ using Microsoft.Extensions.Options;
 
 namespace GovUK.Dfe.FlexForms.Infrastructure.Services.LedgerMonitoring;
 
-public sealed record TopicRuntime(long ScheduledMessages, long SizeInBytes, DateTimeOffset? AccessedAt);
+public sealed record TopicRuntime(long ScheduledMessages, long SizeInBytes, DateTimeOffset? AccessedAt, long? MaxSizeInBytes = null);
 
 public sealed record SubscriptionRuntime(
     string Name,
@@ -28,6 +28,12 @@ public interface IServiceBusQueueReader
 
     /// <summary>A cheap call that proves the namespace answers; returns its name.</summary>
     Task<string> PingAsync(CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Peeks the oldest messages on a subscription's dead-letter queue without removing them.
+    /// Needs the Listen right (connection string) or Azure Service Bus Data Receiver (identity).
+    /// </summary>
+    Task<IReadOnlyList<ServiceBusReceivedMessage>> PeekDeadLettersAsync(string topic, string subscription, int take, CancellationToken cancellationToken);
 }
 
 /// <summary>
@@ -37,6 +43,7 @@ public interface IServiceBusQueueReader
 public sealed class ServiceBusQueueReader : IServiceBusQueueReader
 {
     private readonly Lazy<ServiceBusAdministrationClient?> _client;
+    private readonly Lazy<ServiceBusClient?> _messages;
 
     public ServiceBusQueueReader(IOptions<LedgerMonitoringOptions> options, IConfiguration configuration, ILedgerAzureCredential credential)
     {
@@ -49,15 +56,18 @@ public sealed class ServiceBusQueueReader : IServiceBusQueueReader
         {
             Namespace = fqns;
             _client = new(() => new ServiceBusAdministrationClient(fqns, credential.Credential));
+            _messages = new(() => new ServiceBusClient(fqns, credential.Credential));
         }
         else if (!string.IsNullOrWhiteSpace(connectionString))
         {
             Namespace = TryReadNamespace(connectionString);
             _client = new(() => new ServiceBusAdministrationClient(connectionString));
+            _messages = new(() => new ServiceBusClient(connectionString));
         }
         else
         {
             _client = new(() => null);
+            _messages = new(() => null);
         }
     }
 
@@ -70,8 +80,12 @@ public sealed class ServiceBusQueueReader : IServiceBusQueueReader
     {
         try
         {
-            var props = (await Client.GetTopicRuntimePropertiesAsync(topic, cancellationToken)).Value;
-            return new TopicRuntime(props.ScheduledMessageCount, props.SizeInBytes, Real(props.AccessedAt));
+            var runtime = Client.GetTopicRuntimePropertiesAsync(topic, cancellationToken);
+            var settings = Client.GetTopicAsync(topic, cancellationToken);
+            var props = (await runtime).Value;
+            var maxMegabytes = (await settings).Value.MaxSizeInMegabytes;
+            return new TopicRuntime(props.ScheduledMessageCount, props.SizeInBytes, Real(props.AccessedAt),
+                maxMegabytes > 0 ? maxMegabytes * 1024L * 1024L : null);
         }
         catch (ServiceBusException ex) when (ex.Reason == ServiceBusFailureReason.MessagingEntityNotFound)
         {
@@ -97,6 +111,19 @@ public sealed class ServiceBusQueueReader : IServiceBusQueueReader
 
     public async Task<string> PingAsync(CancellationToken cancellationToken) =>
         (await Client.GetNamespacePropertiesAsync(cancellationToken)).Value.Name;
+
+    public async Task<IReadOnlyList<ServiceBusReceivedMessage>> PeekDeadLettersAsync(
+        string topic, string subscription, int take, CancellationToken cancellationToken)
+    {
+        var client = _messages.Value ?? throw new InvalidOperationException("Service Bus is not set up.");
+        await using var receiver = client.CreateReceiver(topic, subscription, new ServiceBusReceiverOptions
+        {
+            SubQueue = SubQueue.DeadLetter,
+            ReceiveMode = ServiceBusReceiveMode.PeekLock,
+        });
+        // Peek never locks or removes a message: the queue is left exactly as it was.
+        return await receiver.PeekMessagesAsync(take, fromSequenceNumber: null, cancellationToken);
+    }
 
     // Service Bus reports "never" as DateTimeOffset.MinValue (or the year 1).
     private static DateTimeOffset? Real(DateTimeOffset value) => value.Year < 2000 ? null : value;

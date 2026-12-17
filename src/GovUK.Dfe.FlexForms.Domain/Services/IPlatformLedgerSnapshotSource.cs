@@ -62,7 +62,9 @@ public sealed record LedgerDatabaseSnapshot(
     int? LatencyMs,
     int? PendingOutboxMessages,
     DateTime? OldestOutboxMessageUtc,
-    string? Error);
+    string? Error,
+    string? LastMigration = null,
+    int? PendingMigrations = null);
 
 /// <summary>A count for one UTC bucket (a day or an hour).</summary>
 public sealed record LedgerBucketCount(DateTime BucketStartUtc, int Count);

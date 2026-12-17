@@ -3935,6 +3935,316 @@
         }
       }
     },
+    "/v1/admin/platform/ledger/messaging/dead-letters": {
+      "get": {
+        "tags": [
+          "PlatformLedger"
+        ],
+        "summary": "Peeks the oldest dead-lettered messages of one monitored topic subscription (default 10, at most 25). Read-only:\nnothing is removed or moved. Bodies and properties are shortened, and e-mail addresses, tokens and signed URLs\nare replaced before they leave the API.",
+        "operationId": "PlatformLedger_GetLedgerDeadLetters",
+        "parameters": [
+          {
+            "name": "topic",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            },
+            "x-position": 1
+          },
+          {
+            "name": "subscription",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            },
+            "x-position": 2
+          },
+          {
+            "name": "take",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "nullable": true
+            },
+            "x-position": 3
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Dead-lettered messages.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LedgerDeadLettersDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Missing topic or subscription, or invalid take.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExceptionResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - interactive SuperAdmin required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExceptionResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not a subscription the Ledger monitors.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExceptionResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/platform/ledger/prism": {
+      "get": {
+        "tags": [
+          "PlatformLedger"
+        ],
+        "summary": "Reporting (Prism) freshness per tenant, outdated projections, and running or recent backfills.",
+        "operationId": "PlatformLedger_GetLedgerPrism",
+        "parameters": [
+          {
+            "name": "refresh",
+            "in": "query",
+            "schema": {
+              "type": "boolean",
+              "nullable": true
+            },
+            "x-position": 1
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Reporting freshness.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LedgerPrismDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - interactive SuperAdmin required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExceptionResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/platform/ledger/scanning": {
+      "get": {
+        "tags": [
+          "PlatformLedger"
+        ],
+        "summary": "Virus scanning: results in the last 24 hours, recent infected uploads (no file names), backlog and definitions.",
+        "operationId": "PlatformLedger_GetLedgerScanning",
+        "parameters": [
+          {
+            "name": "refresh",
+            "in": "query",
+            "schema": {
+              "type": "boolean",
+              "nullable": true
+            },
+            "x-position": 1
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Scanning pipeline.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LedgerScanningDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - interactive SuperAdmin required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExceptionResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/platform/ledger/expiries": {
+      "get": {
+        "tags": [
+          "PlatformLedger"
+        ],
+        "summary": "TLS certificates, Entra client secrets and the Data Protection key ring, soonest expiry first. Never secret values.",
+        "operationId": "PlatformLedger_GetLedgerExpiries",
+        "parameters": [
+          {
+            "name": "refresh",
+            "in": "query",
+            "schema": {
+              "type": "boolean",
+              "nullable": true
+            },
+            "x-position": 1
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Expiries.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LedgerExpiriesDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - interactive SuperAdmin required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExceptionResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/platform/ledger/sign-ins": {
+      "get": {
+        "tags": [
+          "PlatformLedger"
+        ],
+        "summary": "Token exchanges per tenant in the last 24 hours (refused and failed) and Test Auth locks (masked e-mails).",
+        "operationId": "PlatformLedger_GetLedgerSignIns",
+        "parameters": [
+          {
+            "name": "refresh",
+            "in": "query",
+            "schema": {
+              "type": "boolean",
+              "nullable": true
+            },
+            "x-position": 1
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Sign-in health.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LedgerSignInsDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - interactive SuperAdmin required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExceptionResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/platform/ledger/tenant-errors": {
+      "get": {
+        "tags": [
+          "PlatformLedger"
+        ],
+        "summary": "Request failures, p95 latency, exceptions and GOV.UK Notify failures per tenant, and the slowest operations.",
+        "operationId": "PlatformLedger_GetLedgerTenantErrors",
+        "parameters": [
+          {
+            "name": "range",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            },
+            "x-position": 1
+          },
+          {
+            "name": "refresh",
+            "in": "query",
+            "schema": {
+              "type": "boolean",
+              "nullable": true
+            },
+            "x-position": 2
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Per-tenant errors.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LedgerTenantErrorsDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid range.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExceptionResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - interactive SuperAdmin required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExceptionResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/admin/tenants/{tenantId}/reporting-export/default": {
       "get": {
         "tags": [
@@ -10179,6 +10489,10 @@
             "items": {
               "$ref": "#/components/schemas/LedgerDatabaseHealthDto"
             }
+          },
+          "contractsVersion": {
+            "type": "string",
+            "nullable": true
           }
         }
       },
@@ -10215,6 +10529,15 @@
           },
           "error": {
             "type": "string",
+            "nullable": true
+          },
+          "lastMigration": {
+            "type": "string",
+            "nullable": true
+          },
+          "pendingMigrations": {
+            "type": "integer",
+            "format": "int32",
             "nullable": true
           }
         }
@@ -10328,6 +10651,11 @@
           },
           "status": {
             "type": "string"
+          },
+          "maxSizeInBytes": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true
           }
         }
       },
@@ -10375,6 +10703,9 @@
           },
           "status": {
             "type": "string"
+          },
+          "abandoned": {
+            "type": "boolean"
           }
         }
       },
@@ -10767,6 +11098,555 @@
           "error": {
             "type": "string",
             "nullable": true
+          }
+        }
+      },
+      "LedgerDeadLettersDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "generatedAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "topic": {
+            "type": "string"
+          },
+          "subscription": {
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/LedgerSourceStateDto"
+          },
+          "deadLetterMessages": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "messages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LedgerDeadLetterDto"
+            }
+          }
+        }
+      },
+      "LedgerDeadLetterDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "sequenceNumber": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "messageId": {
+            "type": "string",
+            "nullable": true
+          },
+          "enqueuedUtc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "deliveryCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "reason": {
+            "type": "string",
+            "nullable": true
+          },
+          "errorDescription": {
+            "type": "string",
+            "nullable": true
+          },
+          "deadLetterSource": {
+            "type": "string",
+            "nullable": true
+          },
+          "messageType": {
+            "type": "string",
+            "nullable": true
+          },
+          "tenantId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "tenantName": {
+            "type": "string",
+            "nullable": true
+          },
+          "properties": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "bodyPreview": {
+            "type": "string",
+            "nullable": true
+          },
+          "bodyBytes": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "LedgerPrismDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "generatedAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "state": {
+            "$ref": "#/components/schemas/LedgerSourceStateDto"
+          },
+          "projectorVersion": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          },
+          "contractVersion": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          },
+          "tenants": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LedgerPrismTenantDto"
+            }
+          },
+          "operations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LedgerPrismOperationDto"
+            }
+          }
+        }
+      },
+      "LedgerPrismTenantDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "tenantId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "tenantName": {
+            "type": "string"
+          },
+          "applications": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          },
+          "projectedApplications": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          },
+          "lastChangeUtc": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "lastProjectedChangeUtc": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "lagMinutes": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          },
+          "outdatedProjections": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "excluded": {
+            "type": "boolean"
+          },
+          "status": {
+            "type": "string"
+          }
+        }
+      },
+      "LedgerPrismOperationDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "operationId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "tenantId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "tenantName": {
+            "type": "string",
+            "nullable": true
+          },
+          "status": {
+            "type": "string"
+          },
+          "applicationsScanned": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "messagesEnqueued": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "createdUtc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "completedUtc": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "error": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "LedgerScanningDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "generatedAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "telemetry": {
+            "$ref": "#/components/schemas/LedgerSourceStateDto"
+          },
+          "engine": {
+            "$ref": "#/components/schemas/LedgerSourceStateDto"
+          },
+          "clean": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true
+          },
+          "infected": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true
+          },
+          "errors": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true
+          },
+          "requestsWaiting": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true
+          },
+          "definitions": {
+            "nullable": true,
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LedgerVirusDefinitionsDto"
+              }
+            ]
+          },
+          "recentInfected": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LedgerInfectedFileDto"
+            }
+          }
+        }
+      },
+      "LedgerVirusDefinitionsDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "engineVersion": {
+            "type": "string",
+            "nullable": true
+          },
+          "signatureVersion": {
+            "type": "string",
+            "nullable": true
+          },
+          "signatureDateUtc": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "status": {
+            "type": "string"
+          }
+        }
+      },
+      "LedgerInfectedFileDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "timestampUtc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "tenantId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "tenantName": {
+            "type": "string",
+            "nullable": true
+          },
+          "malwareName": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "LedgerExpiriesDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "generatedAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LedgerSourceStateDto"
+            }
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LedgerExpiryDto"
+            }
+          }
+        }
+      },
+      "LedgerExpiryDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "detail": {
+            "type": "string",
+            "nullable": true
+          },
+          "expiresUtc": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "daysLeft": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          },
+          "status": {
+            "type": "string"
+          }
+        }
+      },
+      "LedgerSignInsDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "generatedAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "telemetry": {
+            "$ref": "#/components/schemas/LedgerSourceStateDto"
+          },
+          "locks": {
+            "$ref": "#/components/schemas/LedgerSourceStateDto"
+          },
+          "tenants": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LedgerSignInTenantDto"
+            }
+          },
+          "recentLocks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LedgerSignInLockDto"
+            }
+          }
+        }
+      },
+      "LedgerSignInTenantDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "tenantId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "tenantName": {
+            "type": "string"
+          },
+          "exchanges": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true
+          },
+          "refused": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true
+          },
+          "failed": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true
+          },
+          "lockedAccounts": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "status": {
+            "type": "string"
+          }
+        }
+      },
+      "LedgerSignInLockDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "tenantId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "tenantName": {
+            "type": "string"
+          },
+          "maskedEmail": {
+            "type": "string"
+          },
+          "lockedUtc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "lockedBy": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "LedgerTenantErrorsDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "generatedAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "range": {
+            "type": "string"
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LedgerSourceStateDto"
+            }
+          },
+          "tenants": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LedgerTenantErrorsRowDto"
+            }
+          },
+          "slowOperations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LedgerSlowOperationDto"
+            }
+          },
+          "untaggedRequests": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "LedgerTenantErrorsRowDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "tenantId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "tenantName": {
+            "type": "string"
+          },
+          "requests": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "failedRequests": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "failureRate": {
+            "type": "number",
+            "format": "double"
+          },
+          "p95Ms": {
+            "type": "number",
+            "format": "double",
+            "nullable": true
+          },
+          "exceptions": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "notifyFailures": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "status": {
+            "type": "string"
+          }
+        }
+      },
+      "LedgerSlowOperationDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "operation": {
+            "type": "string"
+          },
+          "requests": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "failedRequests": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "p95Ms": {
+            "type": "number",
+            "format": "double"
           }
         }
       },

@@ -16,6 +16,9 @@ public sealed class RequestTelemetryEnrichmentMiddleware(
     public const string TemplateIdHeader = "X-Template-Id";
     public const string ApplicationReferenceHeader = "X-Application-Reference";
 
+    /// <summary>Custom dimension on request telemetry that the Ledger groups by.</summary>
+    public const string TenantIdProperty = "TenantId";
+
     public async Task InvokeAsync(
         HttpContext context,
         ITenantContextAccessor tenantAccessor,
@@ -28,6 +31,11 @@ public sealed class RequestTelemetryEnrichmentMiddleware(
         {
             telemetry.TenantId = tenant.Id.ToString();
             telemetry.TenantName = tenant.Name;
+
+            // Tag the request itself too (logs get it from the scope below), so Application Insights can split
+            // failures, latency and sign-ins by tenant: the Ledger's per-tenant errors and sign-in health.
+            if (context.Features.Get<Microsoft.ApplicationInsights.DataContracts.RequestTelemetry>() is { } request)
+                request.Properties[TenantIdProperty] = tenant.Id.ToString();
         }
 
         if (context.User?.Identity?.IsAuthenticated == true)
