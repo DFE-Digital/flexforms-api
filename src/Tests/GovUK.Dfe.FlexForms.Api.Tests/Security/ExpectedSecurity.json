@@ -607,6 +607,36 @@
     },
     {
       "Controller": "PlatformLedgerController",
+      "Action": "GetLedgerDeadLetters",
+      "ExpectedSecurity": "Authorize: Policy=TenantAdminUser"
+    },
+    {
+      "Controller": "PlatformLedgerController",
+      "Action": "GetLedgerPrism",
+      "ExpectedSecurity": "Authorize: Policy=TenantAdminUser"
+    },
+    {
+      "Controller": "PlatformLedgerController",
+      "Action": "GetLedgerScanning",
+      "ExpectedSecurity": "Authorize: Policy=TenantAdminUser"
+    },
+    {
+      "Controller": "PlatformLedgerController",
+      "Action": "GetLedgerExpiries",
+      "ExpectedSecurity": "Authorize: Policy=TenantAdminUser"
+    },
+    {
+      "Controller": "PlatformLedgerController",
+      "Action": "GetLedgerSignIns",
+      "ExpectedSecurity": "Authorize: Policy=TenantAdminUser"
+    },
+    {
+      "Controller": "PlatformLedgerController",
+      "Action": "GetLedgerTenantErrors",
+      "ExpectedSecurity": "Authorize: Policy=TenantAdminUser"
+    },
+    {
+      "Controller": "PlatformLedgerController",
       "Action": "GetLedgerConfigChanges",
       "ExpectedSecurity": "Authorize: Policy=TenantAdminUser"
     },

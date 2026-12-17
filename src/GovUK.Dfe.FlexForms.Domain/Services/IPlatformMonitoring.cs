@@ -50,3 +50,44 @@ public interface IPlatformTenantExportMonitor
         TimeSpan maxAge,
         CancellationToken cancellationToken = default);
 }
+
+/// <summary>Read-only peek at a Service Bus subscription's dead-letter queue (never completes or moves a message).</summary>
+public interface IPlatformDeadLetterReader
+{
+    /// <param name="deadLetterMessages">How many the queue holds, from the messaging monitor, shown beside the peeked page.</param>
+    /// <param name="take">At most this many, oldest first.</param>
+    Task<LedgerDeadLettersDto> PeekAsync(
+        string topic,
+        string subscription,
+        long deadLetterMessages,
+        int take,
+        CancellationToken cancellationToken = default);
+}
+
+/// <summary>Reporting (Prism) freshness per tenant and its running or recent backfills.</summary>
+public interface IPlatformPrismMonitor
+{
+    Task<LedgerPrismDto> GetAsync(TimeSpan maxAge, CancellationToken cancellationToken = default);
+}
+
+/// <summary>Virus scanning: results in the last 24 hours, the request backlog and ClamAV's definitions.</summary>
+public interface IPlatformScanningMonitor
+{
+    Task<LedgerScanningDto> GetAsync(TimeSpan maxAge, CancellationToken cancellationToken = default);
+}
+
+/// <summary>TLS certificates, Entra client secrets and the Data Protection key ring, by expiry.</summary>
+public interface IPlatformExpiriesMonitor
+{
+    Task<LedgerExpiriesDto> GetAsync(TimeSpan maxAge, CancellationToken cancellationToken = default);
+}
+
+/// <summary>Per-tenant request errors and sign-in health from the API's request telemetry.</summary>
+public interface IPlatformTenantTelemetryMonitor
+{
+    /// <param name="range"><c>1h</c>, <c>24h</c> or <c>7d</c> (already validated).</param>
+    Task<LedgerTenantErrorsDto> GetErrorsAsync(string range, TimeSpan maxAge, CancellationToken cancellationToken = default);
+
+    /// <summary>Token exchanges in the last 24 hours and Test Auth locks.</summary>
+    Task<LedgerSignInsDto> GetSignInsAsync(TimeSpan maxAge, CancellationToken cancellationToken = default);
+}

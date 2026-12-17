@@ -298,8 +298,9 @@ public sealed class PlatformLedgerSnapshotSource(
 
             var stats = await ReadTenantStatsAsync(db, tenantIds, tokenRefresh, now, timeout.Token);
             var (pending, oldest) = await ReadOutboxAsync(db, number, timeout.Token);
+            var (lastMigration, pendingMigrations) = await ReadMigrationsAsync(db, number, timeout.Token);
 
-            return (new LedgerDatabaseSnapshot(number, tenantIds, true, latencyMs, pending, oldest, null), stats);
+            return (new LedgerDatabaseSnapshot(number, tenantIds, true, latencyMs, pending, oldest, null, lastMigration, pendingMigrations), stats);
         }
         catch (OperationCanceledException) when (timeout.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
         {
@@ -311,6 +312,25 @@ public sealed class PlatformLedgerSnapshotSource(
             // Log the detail; return only a generic reason so no server name reaches the dashboard.
             logger.LogError(ex, "Ledger read of database {DatabaseNumber} failed", number);
             return Unreachable(number, tenantIds, tokenRefresh, "Query failed");
+        }
+    }
+
+    /// <summary>
+    /// The newest migration applied to this database and how many this build has that it lacks. Every tenant
+    /// database, isolated ones included, must be migrated; a pending count here means one was missed.
+    /// </summary>
+    private async Task<(string? Last, int? Pending)> ReadMigrationsAsync(ExternalApplicationsContext db, int number, CancellationToken ct)
+    {
+        try
+        {
+            var applied = (await db.Database.GetAppliedMigrationsAsync(ct)).ToHashSet(StringComparer.Ordinal);
+            var known = db.Database.GetMigrations().ToList();
+            return (applied.Order(StringComparer.Ordinal).LastOrDefault(), known.Count(m => !applied.Contains(m)));
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning(ex, "Ledger could not read the migrations of database {DatabaseNumber}", number);
+            return (null, null);
         }
     }
 

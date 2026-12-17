@@ -65,6 +65,15 @@ namespace Microsoft.Extensions.DependencyInjection
             services.AddSingleton<IPlatformTenantExportMonitor, PlatformTenantExportMonitor>();
             services.AddSingleton<IPlatformServicesMonitor>(sp => ActivatorUtilities.CreateInstance<PlatformServicesMonitor>(sp,
                 sp.GetRequiredService<IHttpClientFactory>().CreateClient(LedgerMonitoringHttp.Probes)));
+            // Ledger maintenance views: dead-letter peek, reporting freshness, scanning, expiries, per-tenant telemetry.
+            services.AddSingleton<IPlatformDeadLetterReader, DeadLetterReader>();
+            services.AddSingleton<IPlatformTenantTelemetryMonitor, PlatformTenantTelemetryMonitor>();
+            services.AddSingleton<IPlatformPrismMonitor>(sp => ActivatorUtilities.CreateInstance<PlatformPrismMonitor>(sp,
+                sp.GetRequiredService<IHttpClientFactory>().CreateClient(LedgerMonitoringHttp.Probes)));
+            services.AddSingleton<IPlatformScanningMonitor>(sp => ActivatorUtilities.CreateInstance<PlatformScanningMonitor>(sp,
+                sp.GetRequiredService<IHttpClientFactory>().CreateClient(LedgerMonitoringHttp.Probes)));
+            services.AddSingleton<IPlatformExpiriesMonitor>(sp => ActivatorUtilities.CreateInstance<PlatformExpiriesMonitor>(sp,
+                sp.GetRequiredService<IHttpClientFactory>().CreateClient(LedgerMonitoringHttp.AzureMonitor)));
 
             //Cache service - use tenant config (Redis for everything + IDistributedCache)
             // tenantConfig is CoreLibsHostConfiguration.Resolve(...) which forces FlexForms:Cache:

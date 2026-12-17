@@ -154,6 +154,13 @@ public static class HandlerCases
         new("read the Ledger services panel", "PlatformLedgerController.GetLedgerServices", Send("GET", "v1/admin/platform/ledger/services"), Codes((Principal.Admin, 403), (Principal.SuperAdmin, 200))),
         new("read the Ledger exceptions", "PlatformLedgerController.GetLedgerExceptions", Send("GET", "v1/admin/platform/ledger/exceptions?range=24h"), Codes((Principal.Admin, 403), (Principal.SuperAdmin, 200))),
         new("read the Ledger config changes", "PlatformLedgerController.GetLedgerConfigChanges", Send("GET", "v1/admin/platform/ledger/config-changes"), Codes((Principal.Admin, 403), (Principal.SuperAdmin, 200))),
+        // Not a subscription the Ledger monitors (none are in the test namespace): SuperAdmin passes the gate and gets 404.
+        new("peek dead letters on the Ledger", "PlatformLedgerController.GetLedgerDeadLetters", Send("GET", "v1/admin/platform/ledger/messaging/dead-letters?topic=flexforms-prism&subscription=none"), Codes((Principal.Admin, 403), (Principal.SuperAdmin, 404))),
+        new("read the Ledger reporting freshness", "PlatformLedgerController.GetLedgerPrism", Send("GET", "v1/admin/platform/ledger/prism"), Codes((Principal.Admin, 403), (Principal.SuperAdmin, 200))),
+        new("read the Ledger file scanning", "PlatformLedgerController.GetLedgerScanning", Send("GET", "v1/admin/platform/ledger/scanning"), Codes((Principal.Admin, 403), (Principal.SuperAdmin, 200))),
+        new("read the Ledger expiry dates", "PlatformLedgerController.GetLedgerExpiries", Send("GET", "v1/admin/platform/ledger/expiries"), Codes((Principal.Admin, 403), (Principal.SuperAdmin, 200))),
+        new("read the Ledger sign-in health", "PlatformLedgerController.GetLedgerSignIns", Send("GET", "v1/admin/platform/ledger/sign-ins"), Codes((Principal.Admin, 403), (Principal.SuperAdmin, 200))),
+        new("read the Ledger errors by tenant", "PlatformLedgerController.GetLedgerTenantErrors", Send("GET", "v1/admin/platform/ledger/tenant-errors?range=24h"), Codes((Principal.Admin, 403), (Principal.SuperAdmin, 200))),
         new("read a tenant's reporting export on the Ledger", "PlatformLedgerController.GetLedgerTenantReportingExport", Send("GET", $"v1/admin/platform/ledger/tenants/{A.Id}/reporting-export"), Codes((Principal.Admin, 403), (Principal.SuperAdmin, 200))),
         new("read the event catalogue", "TenantAdminController.GetEventCatalogue", Send("GET", "v1/admin/tenants/event-catalogue"), Codes((Principal.Admin, 200), (Principal.SuperAdmin, 200))),
         new("read the settings cookbook", "TenantAdminController.GetCategoryCookbook", Send("GET", "v1/admin/tenants/settings/cookbook"), Codes((Principal.Admin, 200), (Principal.SuperAdmin, 200))),

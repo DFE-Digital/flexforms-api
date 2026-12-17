@@ -158,6 +158,62 @@ public class PlatformLedgerController(ISender sender) : ControllerBase
     public async Task<IActionResult> CreateLedgerTenantHandoff(Guid tenantId, CancellationToken cancellationToken)
         => ToResponse(await sender.Send(new CreatePlatformHandoffCommand(tenantId), cancellationToken));
 
+    /// <summary>
+    /// Peeks the oldest dead-lettered messages of one monitored topic subscription (default 10, at most 25). Read-only:
+    /// nothing is removed or moved. Bodies and properties are shortened, and e-mail addresses, tokens and signed URLs
+    /// are replaced before they leave the API.
+    /// </summary>
+    [HttpGet("messaging/dead-letters")]
+    [Authorize(Policy = AuthConstants.TenantAdminUserPolicy)]
+    [SwaggerResponse(200, "Dead-lettered messages.", typeof(LedgerDeadLettersDto))]
+    [SwaggerResponse(400, "Missing topic or subscription, or invalid take.", typeof(ExceptionResponse))]
+    [SwaggerResponse(403, "Forbidden - interactive SuperAdmin required.", typeof(ExceptionResponse))]
+    [SwaggerResponse(404, "Not a subscription the Ledger monitors.", typeof(ExceptionResponse))]
+    public async Task<IActionResult> GetLedgerDeadLetters(
+        [FromQuery] string? topic, [FromQuery] string? subscription, [FromQuery] int? take, CancellationToken cancellationToken)
+        => ToResponse(await sender.Send(new GetLedgerDeadLettersQuery(topic, subscription, take), cancellationToken));
+
+    /// <summary>Reporting (Prism) freshness per tenant, outdated projections, and running or recent backfills.</summary>
+    [HttpGet("prism")]
+    [Authorize(Policy = AuthConstants.TenantAdminUserPolicy)]
+    [SwaggerResponse(200, "Reporting freshness.", typeof(LedgerPrismDto))]
+    [SwaggerResponse(403, "Forbidden - interactive SuperAdmin required.", typeof(ExceptionResponse))]
+    public async Task<IActionResult> GetLedgerPrism([FromQuery] bool? refresh, CancellationToken cancellationToken)
+        => ToResponse(await sender.Send(new GetLedgerPrismQuery(refresh == true), cancellationToken));
+
+    /// <summary>Virus scanning: results in the last 24 hours, recent infected uploads (no file names), backlog and definitions.</summary>
+    [HttpGet("scanning")]
+    [Authorize(Policy = AuthConstants.TenantAdminUserPolicy)]
+    [SwaggerResponse(200, "Scanning pipeline.", typeof(LedgerScanningDto))]
+    [SwaggerResponse(403, "Forbidden - interactive SuperAdmin required.", typeof(ExceptionResponse))]
+    public async Task<IActionResult> GetLedgerScanning([FromQuery] bool? refresh, CancellationToken cancellationToken)
+        => ToResponse(await sender.Send(new GetLedgerScanningQuery(refresh == true), cancellationToken));
+
+    /// <summary>TLS certificates, Entra client secrets and the Data Protection key ring, soonest expiry first. Never secret values.</summary>
+    [HttpGet("expiries")]
+    [Authorize(Policy = AuthConstants.TenantAdminUserPolicy)]
+    [SwaggerResponse(200, "Expiries.", typeof(LedgerExpiriesDto))]
+    [SwaggerResponse(403, "Forbidden - interactive SuperAdmin required.", typeof(ExceptionResponse))]
+    public async Task<IActionResult> GetLedgerExpiries([FromQuery] bool? refresh, CancellationToken cancellationToken)
+        => ToResponse(await sender.Send(new GetLedgerExpiriesQuery(refresh == true), cancellationToken));
+
+    /// <summary>Token exchanges per tenant in the last 24 hours (refused and failed) and Test Auth locks (masked e-mails).</summary>
+    [HttpGet("sign-ins")]
+    [Authorize(Policy = AuthConstants.TenantAdminUserPolicy)]
+    [SwaggerResponse(200, "Sign-in health.", typeof(LedgerSignInsDto))]
+    [SwaggerResponse(403, "Forbidden - interactive SuperAdmin required.", typeof(ExceptionResponse))]
+    public async Task<IActionResult> GetLedgerSignIns([FromQuery] bool? refresh, CancellationToken cancellationToken)
+        => ToResponse(await sender.Send(new GetLedgerSignInsQuery(refresh == true), cancellationToken));
+
+    /// <summary>Request failures, p95 latency, exceptions and GOV.UK Notify failures per tenant, and the slowest operations.</summary>
+    [HttpGet("tenant-errors")]
+    [Authorize(Policy = AuthConstants.TenantAdminUserPolicy)]
+    [SwaggerResponse(200, "Per-tenant errors.", typeof(LedgerTenantErrorsDto))]
+    [SwaggerResponse(400, "Invalid range.", typeof(ExceptionResponse))]
+    [SwaggerResponse(403, "Forbidden - interactive SuperAdmin required.", typeof(ExceptionResponse))]
+    public async Task<IActionResult> GetLedgerTenantErrors([FromQuery] string? range, [FromQuery] bool? refresh, CancellationToken cancellationToken)
+        => ToResponse(await sender.Send(new GetLedgerTenantErrorsQuery(range, refresh == true), cancellationToken));
+
     private static IActionResult ToResponse<T>(Result<T> result)
     {
         if (result.IsSuccess)

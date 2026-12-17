@@ -74,6 +74,20 @@ public sealed class LogTable(IReadOnlyList<string> columns, IReadOnlyList<JsonEl
         };
     }
 
+    /// <summary>A number column, or null when empty (for example a percentile over no rows).</summary>
+    public double? Double(JsonElement[] row, string column)
+    {
+        var i = Index(column);
+        if (i < 0 || i >= row.Length) return null;
+        var v = row[i];
+        return v.ValueKind switch
+        {
+            JsonValueKind.Number => v.GetDouble(),
+            JsonValueKind.String => double.TryParse(v.GetString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? d : null,
+            _ => null,
+        };
+    }
+
     public DateTimeOffset? Time(JsonElement[] row, string column) =>
         DateTimeOffset.TryParse(String(row, column), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var t)
             ? t

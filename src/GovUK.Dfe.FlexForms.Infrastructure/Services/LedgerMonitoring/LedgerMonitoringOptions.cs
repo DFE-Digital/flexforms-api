@@ -32,6 +32,25 @@ public sealed class LedgerMonitoringOptions
 
     /// <summary>Time allowed for each outside call (health check, Azure Monitor, Service Bus).</summary>
     public int TimeoutSeconds { get; set; } = 10;
+
+    public LedgerExpiryOptions Expiries { get; set; } = new();
+}
+
+public sealed class LedgerExpiryOptions
+{
+    /// <summary>Hostnames to check TLS certificates for, besides every tenant's frontend origins.</summary>
+    public List<string> Hostnames { get; set; } = [];
+
+    /// <summary>
+    /// Read client secret and certificate expiry of the tenants' Entra app registrations from Microsoft Graph.
+    /// Off by default: turn it on once an Entra admin has granted the API's identity the Graph application
+    /// permission Application.Read.All.
+    /// </summary>
+    public bool AppRegistrations { get; set; }
+
+    public int WarnDays { get; set; } = 30;
+
+    public int FailDays { get; set; } = 7;
 }
 
 public sealed class LedgerServiceBusOptions
@@ -54,6 +73,17 @@ public sealed class LedgerServiceBusOptions
 
     /// <summary>Active messages on a subscription above this are critical.</summary>
     public long ActiveFailThreshold { get; set; } = 1000;
+
+    /// <summary>A subscription nothing has read for this many days is reported as abandoned (0 turns it off).</summary>
+    public int AbandonedAfterDays { get; set; } = 30;
+
+    /// <summary>Topic fullness (size against its limit) that warns. A full topic refuses new messages.</summary>
+    public double TopicSizeWarnPercent { get; set; } = 70;
+
+    public double TopicSizeFailPercent { get; set; } = 90;
+
+    /// <summary>Most dead-lettered messages one peek returns.</summary>
+    public int DeadLetterPeekLimit { get; set; } = 25;
 }
 
 public sealed class LedgerTopicOptions
