@@ -128,9 +128,13 @@ public sealed partial class PlatformExpiriesMonitor(
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested && ex is SocketException or IOException or OperationCanceledException or System.Security.Authentication.AuthenticationException)
         {
-            LogReadFailed(ex, "TLS " + host);
             if (certificate is null)
-                return new LedgerExpiryDto("Certificate", host, ex is OperationCanceledException ? "Did not answer in time." : "Could not connect.", null, null, LedgerMonitoringAssessment.Fail);
+            {
+                // Expected when a tenant origin has no DNS or is down: one line, not an exception record per page load.
+                var reason = ConnectFailure(ex);
+                LogCertificateFailed(host, reason);
+                return new LedgerExpiryDto("Certificate", host, reason, null, null, LedgerMonitoringAssessment.Fail);
+            }
         }
 
         using (certificate)
@@ -270,6 +274,22 @@ public sealed partial class PlatformExpiriesMonitor(
             return (new LedgerSourceStateDto(name, "Unavailable", "The key ring could not be read."), []);
         }
     }
+
+    /// <summary>Why a certificate could not be read, in words fit for the Ledger card.</summary>
+    internal static string ConnectFailure(Exception ex) => ex switch
+    {
+        SocketException { SocketErrorCode: SocketError.HostNotFound or SocketError.NoData or SocketError.TryAgain } =>
+            "Name not found in DNS.",
+        SocketException { SocketErrorCode: SocketError.ConnectionRefused } => "Connection refused.",
+        SocketException { SocketErrorCode: SocketError.TimedOut } or OperationCanceledException => "Did not answer in time.",
+        SocketException { SocketErrorCode: SocketError.HostUnreachable or SocketError.NetworkUnreachable } => "Host not reachable.",
+        System.Security.Authentication.AuthenticationException => "TLS handshake failed.",
+        IOException => "Connection closed during the TLS handshake.",
+        _ => "Could not connect.",
+    };
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Ledger: TLS certificate for {Host} could not be read: {Reason}")]
+    private partial void LogCertificateFailed(string host, string reason);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Ledger: expiry source {Source} could not be read")]
     private partial void LogReadFailed(Exception ex, string source);

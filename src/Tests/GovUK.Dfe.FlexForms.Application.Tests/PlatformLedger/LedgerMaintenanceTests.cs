@@ -292,4 +292,14 @@ public class LedgerMaintenanceTests
         permissions.IsInteractivePlatformAdmin().Returns(true);
         Assert.Same(dto, (await handler.Handle(new GetLedgerMonitoringTargetsQuery(), CancellationToken.None)).Value);
     }
+
+    [Fact]
+    public void Certificate_failures_say_why_the_connection_failed()
+    {
+        Assert.Equal("Name not found in DNS.", PlatformExpiriesMonitor.ConnectFailure(new System.Net.Sockets.SocketException((int)System.Net.Sockets.SocketError.HostNotFound)));
+        Assert.Equal("Connection refused.", PlatformExpiriesMonitor.ConnectFailure(new System.Net.Sockets.SocketException((int)System.Net.Sockets.SocketError.ConnectionRefused)));
+        Assert.Equal("Did not answer in time.", PlatformExpiriesMonitor.ConnectFailure(new OperationCanceledException()));
+        Assert.Equal("TLS handshake failed.", PlatformExpiriesMonitor.ConnectFailure(new System.Security.Authentication.AuthenticationException()));
+        Assert.Equal("Could not connect.", PlatformExpiriesMonitor.ConnectFailure(new System.Net.Sockets.SocketException((int)System.Net.Sockets.SocketError.AccessDenied)));
+    }
 }
