@@ -284,7 +284,7 @@ public sealed partial class PlatformServicesMonitor(
             }
             catch (LedgerSourceException ex)
             {
-                LogPingFailed(ex, r.Name);
+                if (!ex.IsOff) LogPingFailed(ex, r.Name);
                 return (r, table: (LogTable?)null, error: ex);
             }
         }));

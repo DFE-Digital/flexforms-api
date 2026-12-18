@@ -398,11 +398,32 @@ public class LedgerMonitoringTests
     private static System.Text.Json.JsonElement[] Row(params object[] values) =>
         values.Select(v => System.Text.Json.JsonSerializer.SerializeToElement(v)).ToArray();
 
-    private static AzureMonitorReader Reader(HttpMessageHandler handler)
+    [Fact]
+    public async Task Reader_makes_no_azure_call_while_the_api_identity_is_off()
     {
+        var handler = new StubHandler(HttpStatusCode.OK, "{}");
         var credential = Substitute.For<ILedgerAzureCredential>();
-        credential.Credential.Returns(new FixedCredential());
-        return new AzureMonitorReader(new HttpClient(handler), credential, Microsoft.Extensions.Options.Options.Create(new LedgerMonitoringOptions()));
+        var reader = Reader(handler, credential, useApiIdentity: false);
+
+        var ex = await Assert.ThrowsAsync<LedgerSourceException>(() =>
+            reader.QueryLogsAsync("/subscriptions/s/resourceGroups/g/providers/microsoft.insights/components/a", "requests", DateTimeOffset.UtcNow.AddHours(-1), DateTimeOffset.UtcNow, CancellationToken.None));
+
+        Assert.Equal(LedgerSourceException.NotConfigured, ex.State);
+        Assert.True(ex.IsOff);
+        Assert.Null(handler.Last);
+        _ = credential.DidNotReceive().Credential;
+        Assert.False(new LedgerMonitoringOptions().UseApiIdentity);
+    }
+
+    private static AzureMonitorReader Reader(HttpMessageHandler handler, ILedgerAzureCredential? credential = null, bool useApiIdentity = true)
+    {
+        if (credential is null)
+        {
+            credential = Substitute.For<ILedgerAzureCredential>();
+            credential.Credential.Returns(new FixedCredential());
+        }
+        return new AzureMonitorReader(new HttpClient(handler), credential,
+            Microsoft.Extensions.Options.Options.Create(new LedgerMonitoringOptions { UseApiIdentity = useApiIdentity }));
     }
 
     private static PlatformMessagingMonitor Messaging(IServiceBusQueueReader queues, IAzureMonitorReader monitor, LedgerMonitoringOptions options) =>

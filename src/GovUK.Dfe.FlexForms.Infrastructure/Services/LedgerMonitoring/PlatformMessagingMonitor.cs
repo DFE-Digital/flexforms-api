@@ -115,7 +115,7 @@ public sealed partial class PlatformMessagingMonitor(
         }
         catch (LedgerSourceException ex)
         {
-            LogMetricsFailed(ex);
+            if (!ex.IsOff) LogMetricsFailed(ex);
             return (new LedgerSourceStateDto("Azure Monitor", ex.State, ex.Message), []);
         }
     }

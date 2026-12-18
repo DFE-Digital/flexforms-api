@@ -148,7 +148,7 @@ public sealed partial class PlatformExceptionsMonitor(
         }
         catch (LedgerSourceException ex)
         {
-            LogResourceFailed(ex, name);
+            if (!ex.IsOff) LogResourceFailed(ex, name);
             var empty = new LogTable([], []);
             return new ResourceRead(name, resource.ResourceId, new LedgerSourceStateDto(name, ex.State, ex.Message), empty, empty, empty);
         }

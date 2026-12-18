@@ -14,6 +14,10 @@ public sealed class LedgerSourceException(string state, string message, Exceptio
 {
     public const string Forbidden = "Forbidden";
     public const string Unavailable = "Unavailable";
+    public const string NotConfigured = "NotConfigured";
+
+    /// <summary>The read was not attempted on purpose (the API's identity is off), so there is nothing to log.</summary>
+    public bool IsOff => State == NotConfigured;
 
     /// <summary><see cref="Forbidden"/> or <see cref="Unavailable"/>.</summary>
     public string State { get; } = state;
@@ -152,6 +156,9 @@ public sealed class AzureMonitorReader(
     internal const string ArmScope = "https://management.azure.com/.default";
     internal const string MetricsApiVersion = "2023-10-01";
 
+    internal const string ApiIdentityOff =
+        "Not read by the API. Sign in to Azure at the top of the page to read it with your own account.";
+
     public async Task<LogTable> QueryLogsAsync(string resourceId, string query, DateTimeOffset fromUtc, DateTimeOffset toUtc, CancellationToken cancellationToken)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, $"{LogsEndpoint}/v1{NormaliseResourceId(resourceId)}/query")
@@ -230,6 +237,9 @@ public sealed class AzureMonitorReader(
 
     private async Task<JsonDocument> SendAsync(HttpRequestMessage request, string scope, string what, CancellationToken cancellationToken)
     {
+        if (!options.Value.UseApiIdentity)
+            throw new LedgerSourceException(LedgerSourceException.NotConfigured, ApiIdentityOff);
+
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(Math.Clamp(options.Value.TimeoutSeconds, 2, 60)));
         try

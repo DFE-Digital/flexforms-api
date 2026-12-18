@@ -104,7 +104,7 @@ public sealed partial class PlatformTenantTelemetryMonitor(
         }
         catch (LedgerSourceException ex)
         {
-            LogReadFailed(ex, "tenant errors");
+            if (!ex.IsOff) LogReadFailed(ex, "tenant errors");
             return new LedgerTenantErrorsDto(now, range, [new LedgerSourceStateDto("Application Insights", ex.State, ex.Message)], [], [], 0);
         }
     }
@@ -166,7 +166,7 @@ public sealed partial class PlatformTenantTelemetryMonitor(
             }
             catch (LedgerSourceException ex)
             {
-                LogReadFailed(ex, "sign-ins");
+                if (!ex.IsOff) LogReadFailed(ex, "sign-ins");
                 telemetry = new LedgerSourceStateDto("Application Insights", ex.State, ex.Message);
             }
         }

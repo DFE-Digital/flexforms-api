@@ -90,7 +90,7 @@ public sealed partial class PlatformScanningMonitor(
             }
             catch (LedgerSourceException ex)
             {
-                LogReadFailed(ex, r.Name);
+                if (!ex.IsOff) LogReadFailed(ex, r.Name);
                 return (r, outcomes: (LogTable?)null, infected: (LogTable?)null, error: ex);
             }
         }));

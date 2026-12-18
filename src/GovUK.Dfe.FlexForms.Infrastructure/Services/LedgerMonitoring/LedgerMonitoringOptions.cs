@@ -10,6 +10,13 @@ public sealed class LedgerMonitoringOptions
 {
     public const string SectionName = "Ledger:Monitoring";
 
+    /// <summary>
+    /// Whether the API reads Application Insights and Azure Monitor with its own identity. Off by default: those
+    /// sections are then read in the browser with each SuperAdmin's Azure sign-in (Web <c>Ledger:AzureSignIn</c>),
+    /// and the API makes no Azure calls and logs nothing for them. Turn on only once the identity has Monitoring Reader.
+    /// </summary>
+    public bool UseApiIdentity { get; set; }
+
     /// <summary>User-assigned managed identity for Azure Monitor and Service Bus; unset uses the default credential chain.</summary>
     public string? ManagedIdentityClientId { get; set; }
 
