@@ -156,6 +156,7 @@ public static class HandlerCases
         new("read the Ledger config changes", "PlatformLedgerController.GetLedgerConfigChanges", Send("GET", "v1/admin/platform/ledger/config-changes"), Codes((Principal.Admin, 403), (Principal.SuperAdmin, 200))),
         // Not a subscription the Ledger monitors (none are in the test namespace): SuperAdmin passes the gate and gets 404.
         new("peek dead letters on the Ledger", "PlatformLedgerController.GetLedgerDeadLetters", Send("GET", "v1/admin/platform/ledger/messaging/dead-letters?topic=flexforms-prism&subscription=none"), Codes((Principal.Admin, 403), (Principal.SuperAdmin, 404))),
+        new("read the Ledger monitoring targets", "PlatformLedgerController.GetLedgerMonitoringTargets", Send("GET", "v1/admin/platform/ledger/monitoring-targets"), Codes((Principal.Admin, 403), (Principal.SuperAdmin, 200))),
         new("read the Ledger reporting freshness", "PlatformLedgerController.GetLedgerPrism", Send("GET", "v1/admin/platform/ledger/prism"), Codes((Principal.Admin, 403), (Principal.SuperAdmin, 200))),
         new("read the Ledger file scanning", "PlatformLedgerController.GetLedgerScanning", Send("GET", "v1/admin/platform/ledger/scanning"), Codes((Principal.Admin, 403), (Principal.SuperAdmin, 200))),
         new("read the Ledger expiry dates", "PlatformLedgerController.GetLedgerExpiries", Send("GET", "v1/admin/platform/ledger/expiries"), Codes((Principal.Admin, 403), (Principal.SuperAdmin, 200))),

@@ -415,6 +415,31 @@ public class LedgerMonitoringTests
         return new PlatformExceptionsMonitor(monitor, provider, Microsoft.Extensions.Options.Options.Create(options), NullLogger<PlatformExceptionsMonitor>.Instance);
     }
 
+    [Fact]
+    public void Monitoring_targets_list_resource_ids_roles_and_topics_but_no_urls()
+    {
+        var options = new LedgerMonitoringOptions
+        {
+            ApplicationInsights =
+            [
+                new() { Name = "flexforms-api", ResourceId = "subscriptions/s/resourceGroups/g/providers/microsoft.insights/components/api/" },
+                new() { Name = "", ResourceId = "" },
+            ],
+            ServiceBus = { ResourceId = "/subscriptions/s/resourceGroups/g/providers/Microsoft.ServiceBus/namespaces/sb" },
+            Services = [new() { Key = "clamav", Url = "https://clamav.example/healthz?code=secret", RoleName = "clamav-api" }],
+        };
+
+        var targets = Services(options, new PrismControlApiOptions()).GetTargets();
+
+        Assert.Equal("/subscriptions/s/resourceGroups/g/providers/microsoft.insights/components/api", Assert.Single(targets.ApplicationInsights).ResourceId);
+        Assert.Equal("/subscriptions/s/resourceGroups/g/providers/Microsoft.ServiceBus/namespaces/sb", targets.ServiceBusResourceId);
+        Assert.Equal("clamav-api", targets.Services.Single(s => s.Key == "clamav").RoleName);
+        Assert.Contains("flexforms-prism", targets.Topics);
+        Assert.Equal("https://portal.azure.com", targets.PortalBaseUrl);
+        // Health URLs can carry function keys: they must never reach the browser.
+        Assert.DoesNotContain("secret", System.Text.Json.JsonSerializer.Serialize(targets));
+    }
+
     private static PlatformServicesMonitor Services(LedgerMonitoringOptions options, PrismControlApiOptions prism, HttpMessageHandler? handler = null)
     {
         var queues = Substitute.For<IServiceBusQueueReader>();

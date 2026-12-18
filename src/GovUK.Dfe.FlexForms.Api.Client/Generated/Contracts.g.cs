@@ -526,6 +526,15 @@ namespace GovUK.Dfe.FlexForms.Api.Client.Contracts
         /// <exception cref="ExternalApplicationsException">A server side error occurred.</exception>
         System.Threading.Tasks.Task<LedgerTenantErrorsDto> GetLedgerTenantErrorsAsync(string range = null, bool? refresh = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken));
 
+        /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
+        /// <summary>
+        /// The Azure resources the Ledger reads (Application Insights and Service Bus resource ids, each service's role name,
+        /// <br/>the watched topics). The page uses them to read Azure with the SuperAdmin's own Azure sign-in. Ids only, never keys.
+        /// </summary>
+        /// <returns>Monitoring targets.</returns>
+        /// <exception cref="ExternalApplicationsException">A server side error occurred.</exception>
+        System.Threading.Tasks.Task<LedgerMonitoringTargetsDto> GetLedgerMonitoringTargetsAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken));
+
     }
 
     [System.CodeDom.Compiler.GeneratedCode("NSwag", "14.7.1.0 (NJsonSchema v11.6.1.0 (Newtonsoft.Json v13.0.0.0))")]

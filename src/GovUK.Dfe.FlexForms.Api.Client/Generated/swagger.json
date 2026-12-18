@@ -4245,6 +4245,37 @@
         }
       }
     },
+    "/v1/admin/platform/ledger/monitoring-targets": {
+      "get": {
+        "tags": [
+          "PlatformLedger"
+        ],
+        "summary": "The Azure resources the Ledger reads (Application Insights and Service Bus resource ids, each service's role name,\nthe watched topics). The page uses them to read Azure with the SuperAdmin's own Azure sign-in. Ids only, never keys.",
+        "operationId": "PlatformLedger_GetLedgerMonitoringTargets",
+        "responses": {
+          "200": {
+            "description": "Monitoring targets.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LedgerMonitoringTargetsDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - interactive SuperAdmin required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExceptionResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/admin/tenants/{tenantId}/reporting-export/default": {
       "get": {
         "tags": [
@@ -11647,6 +11678,65 @@
           "p95Ms": {
             "type": "number",
             "format": "double"
+          }
+        }
+      },
+      "LedgerMonitoringTargetsDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "applicationInsights": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LedgerTelemetryResourceDto"
+            }
+          },
+          "serviceBusResourceId": {
+            "type": "string",
+            "nullable": true
+          },
+          "services": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LedgerServiceRoleDto"
+            }
+          },
+          "topics": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "portalBaseUrl": {
+            "type": "string"
+          }
+        }
+      },
+      "LedgerTelemetryResourceDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "resourceId": {
+            "type": "string"
+          }
+        }
+      },
+      "LedgerServiceRoleDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "roleName": {
+            "type": "string",
+            "nullable": true
           }
         }
       },

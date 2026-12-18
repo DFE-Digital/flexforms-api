@@ -87,6 +87,7 @@ public static class PermissionMatrix
         new("PlatformLedgerController.GetLedgerScanning", "GET", $"v1/admin/platform/ledger/scanning") { Allowed = Principal.Admin | Principal.SuperAdmin },
         new("PlatformLedgerController.GetLedgerSignIns", "GET", $"v1/admin/platform/ledger/sign-ins") { Allowed = Principal.Admin | Principal.SuperAdmin },
         new("PlatformLedgerController.GetLedgerTenantErrors", "GET", $"v1/admin/platform/ledger/tenant-errors") { Allowed = Principal.Admin | Principal.SuperAdmin },
+        new("PlatformLedgerController.GetLedgerMonitoringTargets", "GET", $"v1/admin/platform/ledger/monitoring-targets") { Allowed = Principal.Admin | Principal.SuperAdmin },
         new("PlatformLedgerController.GetLedgerMessaging", "GET", $"v1/admin/platform/ledger/messaging") { Allowed = Principal.Admin | Principal.SuperAdmin },
         new("PlatformLedgerController.GetLedgerOverview", "GET", $"v1/admin/platform/ledger/overview") { Allowed = Principal.Admin | Principal.SuperAdmin },
         new("PlatformLedgerController.GetLedgerPlatformHealth", "GET", $"v1/admin/platform/ledger/health") { Allowed = Principal.Admin | Principal.SuperAdmin },

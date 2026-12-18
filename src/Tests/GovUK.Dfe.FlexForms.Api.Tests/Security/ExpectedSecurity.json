@@ -637,6 +637,11 @@
     },
     {
       "Controller": "PlatformLedgerController",
+      "Action": "GetLedgerMonitoringTargets",
+      "ExpectedSecurity": "Authorize: Policy=TenantAdminUser"
+    },
+    {
+      "Controller": "PlatformLedgerController",
       "Action": "GetLedgerConfigChanges",
       "ExpectedSecurity": "Authorize: Policy=TenantAdminUser"
     },

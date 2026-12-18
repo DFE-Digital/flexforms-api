@@ -41,6 +41,23 @@ public sealed partial class PlatformServicesMonitor(
     public Task<LedgerServicesDto> GetAsync(TimeSpan maxAge, CancellationToken cancellationToken = default) =>
         _cache.GetAsync("all", maxAge, ReadAsync, cancellationToken);
 
+    public LedgerMonitoringTargetsDto GetTargets()
+    {
+        var settings = options.Value;
+        var topics = settings.ServiceBus.Topics.Where(t => !string.IsNullOrWhiteSpace(t.Name)).Select(t => t.Name).ToList() is { Count: > 0 } configured
+            ? configured
+            : PlatformMessagingMonitor.DefaultTopics.Select(t => t.Name).ToList();
+        return new LedgerMonitoringTargetsDto(
+            settings.ApplicationInsights
+                .Where(r => !string.IsNullOrWhiteSpace(r.ResourceId))
+                .Select(r => new LedgerTelemetryResourceDto(string.IsNullOrWhiteSpace(r.Name) ? "Application Insights" : r.Name, AzureMonitorReader.NormaliseResourceId(r.ResourceId)))
+                .ToList(),
+            string.IsNullOrWhiteSpace(settings.ServiceBus.ResourceId) ? null : AzureMonitorReader.NormaliseResourceId(settings.ServiceBus.ResourceId),
+            Definitions().Select(d => new LedgerServiceRoleDto(d.Key, d.Name, d.RoleName)).ToList(),
+            topics,
+            settings.PortalBaseUrl);
+    }
+
     internal sealed record Definition(string Key, string Name, string? Description, string? Url, string? RoleName, bool BuiltInCheck);
 
     /// <summary>The built-ins with configuration applied, then the extra configured services, in display order.</summary>

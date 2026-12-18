@@ -90,6 +90,17 @@ public sealed class GetLedgerExpiriesQueryHandler(IPermissionCheckerService perm
                 LedgerMaintenanceRules.Age(request.Refresh, LedgerMaintenanceRules.ExpiriesMaxAge), cancellationToken));
 }
 
+public sealed record GetLedgerMonitoringTargetsQuery : IRequest<Result<LedgerMonitoringTargetsDto>>;
+
+public sealed class GetLedgerMonitoringTargetsQueryHandler(IPermissionCheckerService permissionChecker, IPlatformServicesMonitor monitor)
+    : IRequestHandler<GetLedgerMonitoringTargetsQuery, Result<LedgerMonitoringTargetsDto>>
+{
+    public Task<Result<LedgerMonitoringTargetsDto>> Handle(GetLedgerMonitoringTargetsQuery request, CancellationToken cancellationToken) =>
+        Task.FromResult(!permissionChecker.IsInteractivePlatformAdmin()
+            ? Result<LedgerMonitoringTargetsDto>.Forbid(LedgerGate.ForbiddenMessage)
+            : Result<LedgerMonitoringTargetsDto>.Success(monitor.GetTargets()));
+}
+
 public sealed record GetLedgerSignInsQuery(bool Refresh) : IRequest<Result<LedgerSignInsDto>>;
 
 public sealed class GetLedgerSignInsQueryHandler(IPermissionCheckerService permissionChecker, IPlatformTenantTelemetryMonitor monitor)

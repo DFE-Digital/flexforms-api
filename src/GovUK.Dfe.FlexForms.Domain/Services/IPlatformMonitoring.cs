@@ -16,6 +16,9 @@ public interface IPlatformMessagingMonitor
 public interface IPlatformServicesMonitor
 {
     Task<LedgerServicesDto> GetAsync(TimeSpan maxAge, CancellationToken cancellationToken = default);
+
+    /// <summary>The Azure resources the Ledger reads (ids only), so the page can read them as the signed-in SuperAdmin.</summary>
+    LedgerMonitoringTargetsDto GetTargets();
 }
 
 /// <summary>Exceptions across every configured Application Insights resource.</summary>

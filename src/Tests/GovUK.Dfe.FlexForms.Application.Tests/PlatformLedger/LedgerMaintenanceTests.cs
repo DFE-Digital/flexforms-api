@@ -276,4 +276,20 @@ public class LedgerMaintenanceTests
         Assert.Equal(DomainErrorCode.Validation, (await new GetLedgerTenantErrorsQueryHandler(permissions,
             Substitute.For<IPlatformTenantTelemetryMonitor>()).Handle(new("30d", false), default)).ErrorCode);
     }
+
+    [Fact]
+    public async Task Monitoring_targets_are_for_platform_admins_only()
+    {
+        var permissions = Substitute.For<IPermissionCheckerService>();
+        var monitor = Substitute.For<IPlatformServicesMonitor>();
+        var dto = new LedgerMonitoringTargetsDto([], null, [], [], "https://portal.azure.com");
+        monitor.GetTargets().Returns(dto);
+        var handler = new GetLedgerMonitoringTargetsQueryHandler(permissions, monitor);
+
+        permissions.IsInteractivePlatformAdmin().Returns(false);
+        Assert.False((await handler.Handle(new GetLedgerMonitoringTargetsQuery(), CancellationToken.None)).IsSuccess);
+
+        permissions.IsInteractivePlatformAdmin().Returns(true);
+        Assert.Same(dto, (await handler.Handle(new GetLedgerMonitoringTargetsQuery(), CancellationToken.None)).Value);
+    }
 }

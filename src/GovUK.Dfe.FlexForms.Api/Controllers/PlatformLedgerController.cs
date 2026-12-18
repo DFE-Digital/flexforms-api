@@ -214,6 +214,17 @@ public class PlatformLedgerController(ISender sender) : ControllerBase
     public async Task<IActionResult> GetLedgerTenantErrors([FromQuery] string? range, [FromQuery] bool? refresh, CancellationToken cancellationToken)
         => ToResponse(await sender.Send(new GetLedgerTenantErrorsQuery(range, refresh == true), cancellationToken));
 
+    /// <summary>
+    /// The Azure resources the Ledger reads (Application Insights and Service Bus resource ids, each service's role name,
+    /// the watched topics). The page uses them to read Azure with the SuperAdmin's own Azure sign-in. Ids only, never keys.
+    /// </summary>
+    [HttpGet("monitoring-targets")]
+    [Authorize(Policy = AuthConstants.TenantAdminUserPolicy)]
+    [SwaggerResponse(200, "Monitoring targets.", typeof(LedgerMonitoringTargetsDto))]
+    [SwaggerResponse(403, "Forbidden - interactive SuperAdmin required.", typeof(ExceptionResponse))]
+    public async Task<IActionResult> GetLedgerMonitoringTargets(CancellationToken cancellationToken)
+        => ToResponse(await sender.Send(new GetLedgerMonitoringTargetsQuery(), cancellationToken));
+
     private static IActionResult ToResponse<T>(Result<T> result)
     {
         if (result.IsSuccess)
